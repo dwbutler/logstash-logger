@@ -109,6 +109,10 @@ logger.close
 Process.daemon
 ```
 
+A forked process also opens its own connection the first time it logs. It never
+writes to the connection it inherited and never closes it in a way the server
+sees, such as ending a TLS session, so the parent's connection keeps working.
+
 ## Sync Mode
 
 All logger outputs support a `sync` setting. This is analogous to the "sync mode" setting on Ruby IO
