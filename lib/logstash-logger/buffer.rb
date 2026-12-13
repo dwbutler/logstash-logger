@@ -353,9 +353,9 @@ module LogStashLogger
         @flush_timer_thread ||=
           Thread.new do
             loop do
-              break unless flush_timer_current?
+              break if flush_timer_retired?
               sleep(@buffer_config[:max_interval])
-              break unless flush_timer_current?
+              break if flush_timer_retired?
               begin
                 buffer_flush(:force => true)
               rescue
@@ -365,10 +365,11 @@ module LogStashLogger
       end
     end
 
-    # A timer that was stopped or replaced exits. Checked under the lock it
+    # A timer thread is retired once close clears @flush_timer_thread or a
+    # reset replaces it, and a retired timer exits. Checked under the lock it
     # was started with, so a new timer sees its own assignment.
-    def flush_timer_current?
-      @flush_timer_mutex.synchronize { @flush_timer_thread.equal?(Thread.current) }
+    def flush_timer_retired?
+      @flush_timer_mutex.synchronize { !@flush_timer_thread.equal?(Thread.current) }
     end
 
     # Never kills the timer from inside itself: called on the timer thread,
