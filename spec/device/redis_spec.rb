@@ -190,6 +190,52 @@ describe LogStashLogger::Device::Redis do
       end
     end
 
+    context "with numeric options given as Strings" do
+      # A stub, because not every client version knows every option
+      before { allow(Redis).to receive(:new).and_return(redis) }
+
+      { timeout: 5.0, connect_timeout: 5.0, read_timeout: 5.0, write_timeout: 5.0, idle_timeout: 5.0,
+        reconnect_delay: 5.0, reconnect_delay_max: 5.0,
+        reconnect_attempts: 5, db: 5, protocol: 5, tcp_keepalive: 5 }.each do |option, number|
+        it "converts #{option}" do
+          connect(uri: "redis://localhost?#{option}=5")
+          expect(Redis).to have_received(:new).with({ host: 'localhost', port: nil, option => eql(number) })
+        end
+
+        it "leaves a number in #{option} as it is" do
+          connect(host: HOST, option => 7)
+          expect(Redis).to have_received(:new).with({ host: HOST, option => eql(7) })
+        end
+
+        ['many', '', '5s'].each do |value|
+          it "rejects #{value.inspect} for #{option}" do
+            expect { LogStashLogger::Device.new(uri: "redis://localhost?#{option}=#{value}") }
+              .to raise_error(ArgumentError, /\A#{option} must be a .*number.*: #{value.inspect}\z/)
+          end
+        end
+      end
+
+      it "accepts fractions of a second" do
+        connect(uri: "redis://localhost?timeout=0.5")
+        expect(Redis).to have_received(:new).with({ host: 'localhost', port: nil, timeout: 0.5 })
+      end
+
+      it "rejects a fraction for a whole number" do
+        expect { connect(uri: "redis://localhost?reconnect_attempts=1.5") }
+          .to raise_error(ArgumentError, 'reconnect_attempts must be a whole number: "1.5"')
+      end
+
+      it "reads whole numbers as decimal" do
+        connect(uri: "redis://localhost?db=010")
+        expect(Redis).to have_received(:new).with({ host: 'localhost', port: nil, db: 10 })
+      end
+
+      it "leaves nil and a list of delays as they are" do
+        connect(host: HOST, timeout: nil, reconnect_attempts: [0, 0.5])
+        expect(Redis).to have_received(:new).with({ host: HOST, timeout: nil, reconnect_attempts: [0, 0.5] })
+      end
+    end
+
     context "with ssl_enable" do
       before { stub_const('JOpenSSL::VERSION', '0.19.0') }
 

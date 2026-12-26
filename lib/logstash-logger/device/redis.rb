@@ -14,6 +14,14 @@ module LogStashLogger
         formatter customize_event logger_class
       ].freeze
 
+      # Numeric options of the client, including ones that only some of its
+      # versions know
+      SECONDS_OPTIONS = %i[
+        timeout connect_timeout read_timeout write_timeout idle_timeout
+        reconnect_delay reconnect_delay_max
+      ].freeze
+      INTEGER_OPTIONS = %i[db reconnect_attempts protocol tcp_keepalive].freeze
+
       attr_accessor :list
 
       def initialize(opts)
@@ -21,6 +29,7 @@ module LogStashLogger
         @list = opts.delete(:list) || DEFAULT_LIST
         @buffer_group = @list
 
+        convert_numbers(opts)
         normalize_path(opts)
         translate_ssl_enable(opts)
         delete_unknown_keywords(opts)
@@ -72,6 +81,23 @@ module LogStashLogger
       end
 
       private
+
+      # Only Strings are converted: ENV and URI query values arrive as strings.
+      def convert_numbers(opts)
+        SECONDS_OPTIONS.each do |name|
+          convert_string(opts, name, 'a number of seconds') { |value| Float(value) }
+        end
+        INTEGER_OPTIONS.each do |name|
+          convert_string(opts, name, 'a whole number') { |value| Integer(value, 10) }
+        end
+      end
+
+      def convert_string(opts, name, expected)
+        value = opts[name]
+        opts[name] = yield(value) if value.is_a?(String)
+      rescue ArgumentError
+        raise ArgumentError, "#{name} must be #{expected}: #{value.inspect}"
+      end
 
       def normalize_path(opts)
         path = opts.fetch(:path, nil)

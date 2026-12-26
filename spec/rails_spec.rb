@@ -67,8 +67,10 @@ describe LogStashLogger do
       end
 
       context "when configured with a Redis URI" do
-        let(:redis_uri) { "redis://user:made%2Fup@localhost:6379/2" }
-        let(:client_options) { { host: 'localhost', port: 6379, db: 2, username: 'user', password: 'made/up' } }
+        let(:redis_uri) { "redis://user:made%2Fup@localhost:6379/2?timeout=5" }
+        let(:client_options) do
+          { host: 'localhost', port: 6379, db: 2, username: 'user', password: 'made/up', timeout: 5.0 }
+        end
 
         before(:each) do
           allow(::Redis).to receive(:new).and_call_original
