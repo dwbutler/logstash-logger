@@ -94,6 +94,21 @@ call reconnects and starts the flush thread again. Records the final flush could
 not send stay in the buffer and are sent with the next flush; they are not
 retried while the logger is closed.
 
+## Forking
+
+A forked process starts with an empty buffer and its own flush thread. Records
+buffered before the fork belong to the parent, which sends them; the child never
+sends them, including from its exit-time flush.
+If the original process ends without running its exit hooks, as it does with
+`Process.daemon` or `exit!`, those records are lost. Call `logger.close` just
+before forking to send them; the new process can keep using the logger.
+`logger.flush` is not enough, because it sends nothing until the buffer is full
+or `buffer_max_interval` has passed.
+```ruby
+logger.close
+Process.daemon
+```
+
 ## Sync Mode
 
 All logger outputs support a `sync` setting. This is analogous to the "sync mode" setting on Ruby IO
