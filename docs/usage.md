@@ -138,6 +138,7 @@ tcp://localhost:5229
 unix:///tmp/socket
 file:///path/to/file
 redis://localhost:6379
+rediss://localhost:6379
 kafka://localhost:9092
 stdout:/
 stderr:/
@@ -149,6 +150,24 @@ Pass the URI into your logstash logger like so:
 # Read the URI from an environment variable
 logger = LogStashLogger.new(uri: ENV['LOGSTASH_URI'])
 ```
+
+When the same option is set in more than one place, the query of the URI wins over the rest of the URI, and the URI wins over the other options.
+
+### Redis URIs
+
+A Redis URI can also contain a user, a password and a database number:
+
+```
+redis://user:password@localhost:6379/2
+redis://:password@localhost:6379
+rediss://user:password@redis.example.com:6379/2?timeout=5
+```
+
+Percent-encode special characters in the user and password, for example `%40` for `@`, `%2F` for `/` and `%25` for `%`. `URI.encode_uri_component` does this. A `+` stays a plus sign. Leave the user empty to log in as the default user. A database number in the path wins over `db` in the query.
+
+`rediss://` connects over TLS, and nothing in the query turns that off. See [TLS with Redis](ssl.md#tls-with-redis).
+
+Options of the Redis client can be set in the query. The timeouts, such as `timeout` and `connect_timeout`, are numbers of seconds, and `reconnect_attempts` and `db` are whole numbers. An `ArgumentError` is raised if one of them is not a number.
 
 ## What type of logger should I use?
 
