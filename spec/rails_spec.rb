@@ -3,6 +3,7 @@ require 'logstash-logger'
 require 'logstash-logger/railtie'
 require 'rails/rack/silence_request'
 require 'redis'
+require_relative 'support/http_collector'
 
 module Test
   class Application < ::Rails::Application
@@ -118,6 +119,36 @@ describe LogStashLogger do
             app.config.logstash = ActiveSupport::OrderedOptions.new.merge!(type: type, outputs: outputs)
             setup_and_connect
             expect(::Redis).to have_received(:new).with(client_options.merge(url: nil, ssl: true, driver: :ruby))
+          end
+        end
+      end
+
+      context "when configured with an HTTP URI" do
+        let(:collector) { HTTPCollector.new }
+        let(:uri) { "http://127.0.0.1:#{collector.port}/in?token=a&buffer_max_items=75" }
+
+        after { collector.close }
+
+        def expect_delivery
+          LogStashLogger.setup(app)
+          app.config.logger.error("from rails")
+          app.config.logger.close
+
+          request = collector.request
+          expect(request.messages).to eq(["from rails"])
+          expect(request.target).to eq("/in?token=a")
+        end
+
+        it "delivers records to it" do
+          app.config.logstash.uri = uri
+          expect_delivery
+          expect(subject.device.instance_variable_get(:@buffer_config)).to include(max_items: 75)
+        end
+
+        %i[multi_delegator balancer multi_logger].each do |type|
+          it "delivers records to it inside a #{type}" do
+            app.config.logstash = { type: type, outputs: [{ uri: uri }] }
+            expect_delivery
           end
         end
       end

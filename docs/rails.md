@@ -157,6 +157,24 @@ config.logstash.outputs = [
 
 See [Redis URIs](usage.md#redis-uris) for the format, and [TLS with Redis](ssl.md#tls-with-redis) for other options.
 
+### HTTP
+
+```ruby
+# Required
+config.logstash.type = :http
+
+# Required
+config.logstash.url = 'https://logs.example.com/ingest'
+```
+
+Or use a URI:
+
+```ruby
+config.logstash.uri = 'https://logs.example.com/ingest?token=TOKEN&buffer_max_items=100'
+```
+
+See [HTTP URIs](usage.md#http-uris) for how the query is read, and [HTTP](outputs.md#http) for other options.
+
 ### Kafka
 
 Add the ruby-kafka gem to your Gemfile:
