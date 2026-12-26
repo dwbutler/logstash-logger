@@ -110,17 +110,12 @@ module LogStashLogger
       # The client's own option is ssl, which wins when both are set. A false
       # ssl_enable is only removed, so that a rediss:// url still uses TLS.
       def translate_ssl_enable(opts)
-        opts[:ssl] = ssl_value(opts[:ssl]) if opts[:ssl].is_a?(String)
-        return unless ssl_value(opts.delete(:ssl_enable))
+        opts[:ssl] = parse_boolean(opts[:ssl]) if opts[:ssl].is_a?(String)
+        return unless parse_boolean(opts.delete(:ssl_enable))
         return unless opts[:ssl].nil?
         opts[:ssl] = true
         @ssl_enabled = true
         opts[:driver] ||= :ruby if client_version >= 5
-      end
-
-      # A String, such as a value from a URI, enables TLS unless it is "false"
-      def ssl_value(value)
-        value.is_a?(String) ? !value.strip.casecmp?('false') : value
       end
 
       # With client 5 and later, ssl_enable supports the client's ruby driver,
