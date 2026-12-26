@@ -1,4 +1,5 @@
 require 'logstash-logger'
+require_relative '../support/recording_device'
 
 describe LogStashLogger::Device::Connectable do
   include_context 'device'
@@ -121,5 +122,41 @@ describe LogStashLogger::Device::Connectable, 'max_record_bytes' do
   it 'is not forwarded to the Redis client' do
     expect(::Redis).to receive(:new).with(hash_excluding(:max_record_bytes)).and_return(double('redis'))
     LogStashLogger::Device.new(type: :redis, max_record_bytes: 100, buffer_flush_at_exit: false).connect
+  end
+end
+
+describe LogStashLogger::Device::Connectable, 'buffer_max_interval' do
+  def device(interval)
+    RecordingDevice.new(buffer_max_interval: interval)
+  end
+
+  def max_interval(dev)
+    dev.instance_variable_get(:@buffer_config)[:max_interval]
+  end
+
+  it 'flushes on the timer when given as a String with a fraction' do
+    dev = device('0.05')
+    dev.write('a')
+    wait_until(timeout: 2) { dev.lines.any? }
+
+    expect(dev.lines).to eq(['a'])
+    expect(dev.timer).to be_alive
+    expect(max_interval(dev)).to eq(0.05)
+  end
+
+  it 'uses the default for nil or a blank String' do
+    [nil, '', ' '].each { |blank| expect(max_interval(device(blank))).to eq(5) }
+  end
+
+  it 'rejects a value that is not a number' do
+    ['soon', '5s', [5]].each do |invalid|
+      expect { device(invalid) }.to raise_error(ArgumentError, "buffer_max_interval must be a number of seconds: #{invalid.inspect}")
+    end
+  end
+
+  it 'leaves numeric values as they are' do
+    require 'active_support'
+    require 'active_support/duration'
+    [2, 0.5, Rational(1, 2), ActiveSupport::Duration.seconds(2)].each { |number| expect(max_interval(device(number))).to equal(number) }
   end
 end

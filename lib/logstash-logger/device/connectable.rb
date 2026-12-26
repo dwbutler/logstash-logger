@@ -12,7 +12,7 @@ module LogStashLogger
 
         @buffer_group = nil
         @buffer_max_items = opts[:buffer_max_items]
-        @buffer_max_interval = opts[:buffer_max_interval]
+        @buffer_max_interval = parse_buffer_max_interval(opts[:buffer_max_interval])
         @drop_messages_on_flush_error =
           if opts.key?(:drop_messages_on_flush_error)
             opts.delete(:drop_messages_on_flush_error)
@@ -143,6 +143,17 @@ module LogStashLogger
         bytes
       rescue TypeError
         raise ArgumentError, "max_record_bytes must be a positive number of bytes: #{value.inspect}"
+      end
+
+      # Seconds between flushes, or nil for the buffer's default. Only Strings
+      # are converted: ENV and URI query values arrive as strings.
+      def parse_buffer_max_interval(value)
+        return nil if !value || value.to_s.strip.empty?
+        seconds = value.is_a?(String) ? Float(value) : value
+        raise TypeError unless seconds.is_a?(Numeric)
+        seconds
+      rescue TypeError, ArgumentError
+        raise ArgumentError, "buffer_max_interval must be a number of seconds: #{value.inspect}"
       end
 
       public
