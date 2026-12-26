@@ -30,10 +30,10 @@ module LogStashLogger
       # receive the call.
       def self.delegate(*methods)
         methods.each do |m|
-          define_method(m) do |*args|
+          define_method(m) do |*args, **opts|
             @devices.each do |device|
               begin
-                device.send(m, *args)
+                device.send(m, *args, **opts)
               rescue => e
                 log_device_error(device, e)
               end

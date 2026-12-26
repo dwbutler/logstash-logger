@@ -48,7 +48,7 @@ module LogStashLogger
       # LogDevice has no flush, so this flushes the file it writes to. The lock
       # keeps another thread from rotating the file meanwhile. A rotation that
       # failed leaves the file closed, with nothing to flush.
-      def flush
+      def flush(force: false)
         log_device = @io
         return super unless log_device.is_a?(::Logger::LogDevice)
 

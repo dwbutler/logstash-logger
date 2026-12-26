@@ -240,6 +240,9 @@ module LogStashLogger
     # except that if another flush is already in progress, <code>buffer_flush(:final => true)</code>
     # will block/wait for the other flush to finish before proceeding.
     #
+    # A block given to a final flush runs after it, while no other flush can
+    # start. It does not run if the final flush gave up waiting for a running one.
+    #
     # @param [Hash] options Optional. May be <code>{:force => true}</code> or <code>{:final => true}</code>.
     # @return [Fixnum] The number of items successfully passed to +flush+.
     def buffer_flush(options={})
@@ -334,6 +337,7 @@ module LogStashLogger
         # one, so nothing dropped on purpose comes back.
         begin
           cancel_flush(state)
+          yield if block_given?
         ensure
           state[:flush_mutex].unlock
         end

@@ -75,9 +75,11 @@ module LogStashLogger
       end
 
       # Without arguments, flushes only when a batch is due: Rails calls this after every request.
-      def flush(*args)
+      # With force: true, sends everything now, after waiting for a running flush as #close does.
+      # The buffer calls this too, with a batch: flush(records, final) or flush(records, group, final).
+      def flush(*args, force: false)
         if args.empty?
-          buffer_flush
+          force ? buffer_flush(final: true) { flush_io } : buffer_flush
         else
           messages, group = *args
           write_batch(messages, group)
@@ -186,6 +188,15 @@ module LogStashLogger
         close!
       rescue => e
         log_error(e)
+      end
+
+      # With sync: false, Ruby can still hold records that were written to the
+      # socket. Never touches a connection inherited from a parent process.
+      def flush_io
+        return unless @io_pid == Process.pid && @io.respond_to?(:flush)
+        with_connection { @io.flush }
+      rescue StandardError
+        nil # with_connection has reported it
       end
 
       # A forked process shares the parent's connection. Writing to it, or

@@ -35,7 +35,9 @@ module LogStashLogger
         end
       end
 
-      def flush
+      # Nothing is buffered here, so force: true changes nothing. Connectable
+      # overrides this.
+      def flush(force: false)
         @io && @io.flush
       end
 
