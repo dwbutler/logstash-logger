@@ -43,6 +43,19 @@ describe LogStashLogger do
         end
       end
 
+      context "when configured with a file" do
+        [true, false].each do |autoflush|
+          it "sets sync to #{autoflush} when autoflush_log is #{autoflush}" do
+            allow(app.config).to receive(:autoflush_log).and_return(autoflush)
+            app.config.logstash.type = :file
+            app.config.logstash.path = file.path
+            LogStashLogger.setup(app)
+
+            expect(subject.device.to_io.sync).to be(autoflush)
+          end
+        end
+      end
+
       context "when configured with a URI" do
         before(:each) do
           app.config.logstash.uri = tcp_uri

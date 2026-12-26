@@ -1,4 +1,5 @@
 require 'logstash-logger'
+require 'tempfile'
 require_relative 'support/recording_device'
 
 describe 'Logging from a forked process' do
@@ -39,5 +40,21 @@ describe 'Logging from a forked process' do
     expect(lines).to eq(['child'])
     expect(timer_alive).to be(true)
     expect(device.lines).to be_empty
+  end
+
+  it "writes each record of a file output once" do
+    file = Tempfile.new('fork')
+    device = LogStashLogger::Device.new(type: :file, path: file.path)
+    device.write("parent\n")
+
+    2.times do
+      in_child do
+        device.write("child\n")
+        device.close
+      end
+    end
+    device.close
+
+    expect(File.readlines(file.path, chomp: true)).to eq(%w[parent child child])
   end
 end

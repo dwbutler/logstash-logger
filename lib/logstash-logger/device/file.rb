@@ -4,6 +4,9 @@ module LogStashLogger
     class File < Base
       def initialize(opts)
         super
+        # On by default, as in Ruby's own Logger. Otherwise Ruby holds records
+        # in memory, and a process forked meanwhile writes them again.
+        @sync = true if @sync.nil?
         @path = opts[:path] || fail(ArgumentError, "Path is required")
         @shift_age = opts[:shift_age]
         @shift_size = opts[:shift_size]
@@ -24,11 +27,11 @@ module LogStashLogger
           log_device_options[:shift_size] = @shift_size unless @shift_size.nil?
           log_device_options[:shift_period_suffix] = @shift_period_suffix unless @shift_period_suffix.nil?
           @io = ::Logger::LogDevice.new(@path, **log_device_options)
-          @io.dev.sync = self.sync unless self.sync.nil?
+          @io.dev.sync = sync
         else
           @io = ::File.open @path, ::File::WRONLY | ::File::APPEND | ::File::CREAT
           @io.binmode
-          @io.sync = self.sync unless self.sync.nil?
+          @io.sync = sync
         end
       end
 

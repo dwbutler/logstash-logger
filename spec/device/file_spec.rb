@@ -26,6 +26,50 @@ describe LogStashLogger::Device::File do
     end
   end
 
+  describe "sync" do
+    let(:other_file) { Tempfile.new('other') }
+
+    def file_sync(device)
+      device.to_io.sync
+    end
+
+    it "is on by default, so a record is in the file right after the write" do
+      file_device.write("test\n")
+
+      expect(::File.read(file.path)).to eq("test\n")
+    end
+
+    it "stays on after a reset" do
+      file_device.reset
+
+      expect(file_sync(file_device)).to be(true)
+    end
+
+    it "is turned off by sync: false" do
+      device = LogStashLogger::Device.new(type: :file, path: file.path, sync: false)
+
+      expect(file_sync(device)).to be(false)
+      device.reset
+      expect(file_sync(device)).to be(false)
+    end
+
+    %i[multi_delegator balancer].each do |type|
+      it "uses a top-level value of a #{type} instead of the default" do
+        outputs = [{ type: :file, path: file.path }, { type: :file, path: other_file.path, sync: true }]
+        device = LogStashLogger::Device.new(type: type, sync: false, outputs: outputs)
+
+        expect(device.devices.map { |output| file_sync(output) }).to eq([false, true])
+      end
+    end
+
+    it "uses a top-level value of a multi_logger instead of the default" do
+      outputs = [{ type: :file, path: file.path }, { type: :file, path: other_file.path, sync: true }]
+      logger = LogStashLogger.new(type: :multi_logger, sync: false, outputs: outputs)
+
+      expect(logger.loggers.map { |child| file_sync(child.device) }).to eq([false, true])
+    end
+  end
+
   context "with shift options" do
     let(:shift_file) do
       temp = Tempfile.new('logstash_shift')

@@ -2,7 +2,7 @@
 
 ## Logstash never receives any logs
 
-If you are using a device backed by a Ruby IO object (such as a file, UDP socket, or TCP socket), please be aware that Ruby
+If you are using a device backed by a Ruby IO object (such as a UDP socket, TCP socket, or a file with `sync: false`), please be aware that Ruby
 keeps its own internal buffer. Despite the fact that LogStashLogger buffers
 messages and flushes them periodically, the data written to the IO object can
 be buffered by Ruby internally indefinitely, and may not even write until the
