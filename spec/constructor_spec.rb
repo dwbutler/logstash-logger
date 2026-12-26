@@ -59,6 +59,11 @@ describe LogStashLogger do
       end
     end
 
+    it 'does not modify the options hash' do
+      opts = { type: :stdout, formatter: :json, customize_event: ->(event) {}, logger_class: ::Logger }
+      expect { LogStashLogger.new(opts) }.not_to change { opts }
+    end
+
     context 'logger_class: CustomLogger' do
       class CustomLogger < Logger; end
 

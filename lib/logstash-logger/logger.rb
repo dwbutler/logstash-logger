@@ -6,7 +6,7 @@ module LogStashLogger
   autoload :MultiLogger, 'logstash-logger/multi_logger'
 
   def self.new(*args)
-    opts = extract_opts(*args)
+    opts = extract_opts(*args).dup
     build_logger(opts)
   end
 
