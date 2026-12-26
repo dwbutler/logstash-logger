@@ -28,7 +28,7 @@ module LogStashLogger
 
       def initialize(opts)
         super
-        @url = URI(opts[:url])
+        @url = parse_url(opts[:url])
         @format = (opts[:format] || DEFAULT_FORMAT).to_sym
         unless FORMATS.key?(@format)
           raise ArgumentError, "Unknown HTTP body format: #{@format.inspect} (expected one of #{FORMATS.keys.map(&:inspect).join(', ')})"
@@ -50,9 +50,25 @@ module LogStashLogger
         return if resp.is_a?(Net::HTTPSuccess)
         raise upload_error(resp) unless content_rejected?(resp)
         deliver_one_at_a_time(messages, resp)
+      rescue => e
+        log_error(e)
+        raise
+      end
+
+      # Leaves out the headers and the rest of the URL
+      def inspect
+        "#<#{self.class} host=#{@url&.host.inspect} format=#{@format.inspect}>"
       end
 
       private
+
+      # The original error repeats the URL
+      def parse_url(url)
+        URI(url)
+      rescue URI::Error
+        raise URI::InvalidURIError,
+          "url is not a valid URL. Special characters in it must be percent-encoded.", cause: nil
+      end
 
       def post(messages)
         body = @format == :ndjson ? ndjson_body(messages) : json_array_body(messages)
@@ -86,7 +102,7 @@ module LogStashLogger
       end
 
       def upload_error(resp)
-        RuntimeError.new("HTTP log upload failed: #{resp.code} #{resp.message}").tap { |e| log_error(e) }
+        RuntimeError.new("HTTP log upload failed: #{resp.code} #{resp.message}")
       end
 
       # Logstash HTTP input expects a JSON array instead of lines of JSON
