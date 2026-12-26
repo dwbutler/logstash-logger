@@ -2,6 +2,7 @@ require 'rails/all'
 require 'logstash-logger'
 require 'logstash-logger/railtie'
 require 'rails/rack/silence_request'
+require 'redis'
 
 module Test
   class Application < ::Rails::Application
@@ -62,6 +63,62 @@ describe LogStashLogger do
         it "gives the device numbers" do
           buffer_config = subject.device.instance_variable_get(:@buffer_config)
           expect(buffer_config).to include(max_items: 75, max_interval: 0.5)
+        end
+      end
+
+      context "when configured with a Redis URI" do
+        let(:redis_uri) { "redis://user:made%2Fup@localhost:6379/2?timeout=5" }
+        let(:client_options) do
+          { host: 'localhost', port: 6379, db: 2, username: 'user', password: 'made/up', timeout: 5.0 }
+        end
+
+        before(:each) do
+          allow(::Redis).to receive(:new).and_call_original
+          app.config.logstash.uri = redis_uri
+        end
+
+        def setup_and_connect
+          LogStashLogger.setup(app)
+          redis_devices(app.config.logger).each(&:connect)
+        end
+
+        def redis_devices(logger)
+          return logger.loggers.flat_map { |child| redis_devices(child) } if logger.is_a?(LogStashLogger::MultiLogger)
+          logger.device.respond_to?(:devices) ? logger.device.devices : [logger.device]
+        end
+
+        it "gives the client the URI's options" do
+          setup_and_connect
+          expect(::Redis).to have_received(:new).with(client_options)
+        end
+
+        it "lets the URI win over the other options" do
+          app.config.logstash.password = 'other'
+          setup_and_connect
+          expect(::Redis).to have_received(:new).with(client_options)
+        end
+
+        it "enables TLS for a rediss:// URI" do
+          stub_const('JOpenSSL::VERSION', '0.19.0')
+          app.config.logstash.uri = redis_uri.sub('redis:', 'rediss:')
+          setup_and_connect
+          expect(::Redis).to have_received(:new).with(client_options.merge(url: nil, ssl: true, driver: :ruby))
+        end
+
+        %i[multi_delegator balancer multi_logger].each do |type|
+          it "gives the client the URI's options inside a #{type}" do
+            app.config.logstash = ActiveSupport::OrderedOptions.new.merge!(type: type, outputs: [{ type: :redis, uri: redis_uri }])
+            setup_and_connect
+            expect(::Redis).to have_received(:new).with(client_options)
+          end
+
+          it "enables TLS for a rediss:// URI inside a #{type}" do
+            stub_const('JOpenSSL::VERSION', '0.19.0')
+            outputs = [{ type: :redis, uri: redis_uri.sub('redis:', 'rediss:') }]
+            app.config.logstash = ActiveSupport::OrderedOptions.new.merge!(type: type, outputs: outputs)
+            setup_and_connect
+            expect(::Redis).to have_received(:new).with(client_options.merge(url: nil, ssl: true, driver: :ruby))
+          end
         end
       end
 

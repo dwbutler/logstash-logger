@@ -14,6 +14,14 @@ module LogStashLogger
         formatter customize_event logger_class
       ].freeze
 
+      # Numeric options of the client, including ones that only some of its
+      # versions know
+      SECONDS_OPTIONS = %i[
+        timeout connect_timeout read_timeout write_timeout idle_timeout
+        reconnect_delay reconnect_delay_max
+      ].freeze
+      INTEGER_OPTIONS = %i[db reconnect_attempts protocol tcp_keepalive].freeze
+
       attr_accessor :list
 
       def initialize(opts)
@@ -21,6 +29,7 @@ module LogStashLogger
         @list = opts.delete(:list) || DEFAULT_LIST
         @buffer_group = @list
 
+        convert_numbers(opts)
         normalize_path(opts)
         translate_ssl_enable(opts)
         delete_unknown_keywords(opts)
@@ -66,7 +75,29 @@ module LogStashLogger
         @io && @io.quit
       end
 
+      # Leaves out the client's options, which can contain a password
+      def inspect
+        "#<#{self.class} list=#{@list.inspect}>"
+      end
+
       private
+
+      # Only Strings are converted: ENV and URI query values arrive as strings.
+      def convert_numbers(opts)
+        SECONDS_OPTIONS.each do |name|
+          convert_string(opts, name, 'a number of seconds') { |value| Float(value) }
+        end
+        INTEGER_OPTIONS.each do |name|
+          convert_string(opts, name, 'a whole number') { |value| Integer(value, 10) }
+        end
+      end
+
+      def convert_string(opts, name, expected)
+        value = opts[name]
+        opts[name] = yield(value) if value.is_a?(String)
+      rescue ArgumentError
+        raise ArgumentError, "#{name} must be #{expected}: #{value.inspect}"
+      end
 
       def normalize_path(opts)
         path = opts.fetch(:path, nil)
@@ -77,15 +108,19 @@ module LogStashLogger
       end
 
       # The client's own option is ssl, which wins when both are set. A false
-      # ssl_enable is only removed, so that a rediss:// url still uses TLS. A
-      # String, such as a value from a URI, enables TLS unless it is "false".
+      # ssl_enable is only removed, so that a rediss:// url still uses TLS.
       def translate_ssl_enable(opts)
-        enabled = opts.delete(:ssl_enable)
-        return if !enabled || enabled.to_s.strip.casecmp?('false')
+        opts[:ssl] = ssl_value(opts[:ssl]) if opts[:ssl].is_a?(String)
+        return unless ssl_value(opts.delete(:ssl_enable))
         return unless opts[:ssl].nil?
         opts[:ssl] = true
         @ssl_enabled = true
         opts[:driver] ||= :ruby if client_version >= 5
+      end
+
+      # A String, such as a value from a URI, enables TLS unless it is "false"
+      def ssl_value(value)
+        value.is_a?(String) ? !value.strip.casecmp?('false') : value
       end
 
       # With client 5 and later, ssl_enable supports the client's ruby driver,

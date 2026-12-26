@@ -88,4 +88,24 @@ describe LogStashLogger::Device::Redis, 'TLS verification against a real server'
       .to raise_error(/certificate|hostname/)
     expect(received).to be_empty
   end
+
+  context 'with a rediss:// URI' do
+    let(:uri) { "rediss://user:made%2Dup@localhost:#{port}" }
+
+    it 'delivers when the certificate is trusted through ssl_params' do
+      expect(push(uri: "#{uri}?timeout=5&ssl=false&ssl_enable=false", ssl_params: { ca_file: @cert_file.path }))
+        .to eq(%w[rpush logstash hello])
+    end
+
+    it 'refuses a self-signed certificate' do
+      expect { push(uri: uri) }.to raise_error(/certificate/)
+      expect(received).to be_empty
+    end
+
+    it 'refuses a certificate whose name does not match the host' do
+      expect { push(uri: "rediss://127.0.0.1:#{port}", ssl_params: { ca_file: @cert_file.path }) }
+        .to raise_error(/certificate|hostname/)
+      expect(received).to be_empty
+    end
+  end
 end

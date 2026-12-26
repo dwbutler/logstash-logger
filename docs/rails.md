@@ -126,7 +126,7 @@ config.logstash.type = :redis
 config.logstash.list = 'logstash'
 
 # All other options are passed in to the Redis client
-# Supported options include host, port, path, password, url
+# Supported options include host, port, path, username, password, timeout, url
 # Example:
 
 # Optional, Redis will default to localhost
@@ -139,7 +139,23 @@ config.logstash.port = 6379
 config.logstash.ssl_enable = true
 ```
 
-See [TLS with Redis](ssl.md#tls-with-redis) for other options.
+Or use a URI, with `rediss://` for TLS:
+
+```ruby
+config.logstash.uri = 'rediss://user:password@redis.example.com:6379/2?timeout=5'
+```
+
+In the `outputs` of a multi delegator, balancer or multi logger, set both `type` and `uri`:
+
+```ruby
+config.logstash.type = :multi_logger
+config.logstash.outputs = [
+  { type: :file, path: 'log/production.log' },
+  { type: :redis, uri: ENV['LOGSTASH_URI'] }
+]
+```
+
+See [Redis URIs](usage.md#redis-uris) for the format, and [TLS with Redis](ssl.md#tls-with-redis) for other options.
 
 ### Kafka
 

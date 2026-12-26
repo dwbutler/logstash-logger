@@ -55,6 +55,25 @@ describe LogStashLogger::Device do
       let(:uri_config) { invalid_uri_config }
       specify { expect { parse_uri_config }.to raise_error(URI::InvalidURIError) }
     end
+
+    context "when an invalid uri has a password" do
+      ["redis://user:made up@localhost", "redis://user:made/up@localhost", "redis://user:made%up@localhost",
+       "redis://user:m\u00E1de@localhost", "redis://localhost?password=%zz"].each do |uri|
+        it "does not repeat #{uri.inspect} in the error" do
+          expect { described_class.parse_uri_config(uri: uri) }.to raise_error(URI::InvalidURIError) { |e|
+            expect(e.message).to start_with("uri is not a valid URI")
+            expect(e.cause).to be_nil
+          }
+        end
+      end
+    end
+
+    %w[udp tcp unix file kafka stdout stderr].each do |scheme|
+      it "does not add credentials for #{scheme}" do
+        options = described_class.parse_uri_config(uri: "#{scheme}://user:made-up@localhost:5228")
+        expect(options.keys).to eq(%i[type host port path])
+      end
+    end
   end
 
   describe "Parsing URI configurations" do
