@@ -53,18 +53,7 @@ module LogStashLogger
         next unless key
         key = key.to_s.strip
         next if key.empty?
-        acc[key.to_sym] = cast_uri_value(key, value)
-      end
-    end
-
-    def self.cast_uri_value(key, value)
-      case key
-      when 'buffer_max_items'
-        value.to_i
-      when 'buffer_max_interval'
-        Float(value)
-      else
-        value
+        acc[key.to_sym] = value
       end
     end
 

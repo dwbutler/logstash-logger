@@ -53,6 +53,18 @@ describe LogStashLogger do
         end
       end
 
+      context "when the URI sets buffer options" do
+        before(:each) do
+          app.config.logstash.uri = "#{tcp_uri}?buffer_max_items=75&buffer_max_interval=0.5"
+          LogStashLogger.setup(app)
+        end
+
+        it "gives the device numbers" do
+          buffer_config = subject.device.instance_variable_get(:@buffer_config)
+          expect(buffer_config).to include(max_items: 75, max_interval: 0.5)
+        end
+      end
+
       context "when configuring a multi delegator" do
         before(:each) do
           app.config.logstash.type = :multi_delegator

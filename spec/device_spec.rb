@@ -38,22 +38,17 @@ describe LogStashLogger::Device do
       it { is_expected.to eq({type: 'udp', host: 'localhost', port: 5228, path: ''}) }
     end
 
-    context "when uri includes buffer_max_items" do
+    context "when uri includes query options" do
       let(:uri_config) { {uri: "udp://localhost:5228?buffer_max_items=75"} }
-      it do
+      it "adds them to the options as Strings" do
         expect(parse_uri_config).to eq({
           type: 'udp',
           host: 'localhost',
           port: 5228,
           path: '',
-          buffer_max_items: 75,
+          buffer_max_items: '75',
         })
       end
-    end
-
-    context "when uri includes buffer_max_interval" do
-      let(:uri_config) { {uri: "udp://localhost:5228?buffer_max_interval=0.5"} }
-      it { is_expected.to include(buffer_max_interval: 0.5) }
     end
 
     context "when uri is invalid" do
@@ -68,6 +63,28 @@ describe LogStashLogger::Device do
     context "when URI config is udp" do
       let(:uri_config) { udp_uri_config }
       it { is_expected.to be_a LogStashLogger::Device::UDP }
+    end
+
+    context "when the URI sets buffer options" do
+      def buffer_config(query)
+        device = described_class.new(uri: "udp://localhost:5228?#{query}", buffer_flush_at_exit: false)
+        device.instance_variable_get(:@buffer_config)
+      end
+
+      it "gives the device numbers" do
+        expect(buffer_config("buffer_max_items=75&buffer_max_interval=0.5")).to include(max_items: 75, max_interval: 0.5)
+      end
+
+      it "uses the defaults for blank values" do
+        ["buffer_max_items=&buffer_max_interval=", "buffer_max_items=%20&buffer_max_interval=%20"].each do |query|
+          expect(buffer_config(query)).to include(max_items: 50, max_interval: 5)
+        end
+      end
+
+      it "rejects invalid values" do
+        expect { buffer_config("buffer_max_items=many") }.to raise_error(ArgumentError, 'buffer_max_items must be a whole number: "many"')
+        expect { buffer_config("buffer_max_interval=soon") }.to raise_error(ArgumentError, 'buffer_max_interval must be a number of seconds: "soon"')
+      end
     end
 
     context "when URI config is tcp" do
