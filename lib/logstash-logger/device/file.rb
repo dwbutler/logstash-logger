@@ -42,6 +42,18 @@ module LogStashLogger
         log_error(e)
       end
 
+      # LogDevice has no flush, so this flushes the file it writes to. The lock
+      # keeps another thread from rotating the file meanwhile. A rotation that
+      # failed leaves the file closed, with nothing to flush.
+      def flush
+        log_device = @io
+        return super unless log_device.is_a?(::Logger::LogDevice)
+
+        log_device.synchronize do
+          log_device.dev.flush unless log_device.dev.closed?
+        end
+      end
+
       # Reopens the file when it has no open handle (after close, or after a
       # reset whose reopen failed) instead of failing on a nil handle.
       def write_one(message)

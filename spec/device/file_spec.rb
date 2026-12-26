@@ -91,6 +91,69 @@ describe LogStashLogger::Device::File do
       expect(::File.read(period_file.path)).to end_with("before\nafter\n")
     end
 
+    describe "#flush" do
+      let(:unsynced_device) do
+        LogStashLogger::Device.new(type: :file, path: period_file.path, shift_age: 'daily', sync: false)
+      end
+
+      after { unsynced_device.close }
+
+      it "writes out the records Ruby holds for the file" do
+        unsynced_device.write("test\n")
+        expect(::File.read(period_file.path)).not_to include("test")
+
+        unsynced_device.flush
+        expect(::File.read(period_file.path)).to end_with("test\n")
+      end
+
+      it "works after a reset" do
+        unsynced_device.reset
+        unsynced_device.write("test\n")
+        unsynced_device.flush
+
+        expect(::File.read(period_file.path)).to end_with("test\n")
+      end
+
+      it "does nothing after close" do
+        unsynced_device.close
+
+        expect { unsynced_device.flush }.not_to raise_error
+      end
+
+      it "flushes the new file after a rotation" do
+        old_file = shift_device.to_io
+        2.times { shift_device.write("a" * 10) }
+        expect(shift_device.to_io).not_to be(old_file)
+
+        expect(shift_device.to_io).to receive(:flush).and_call_original
+        shift_device.flush
+      end
+
+      it "does nothing when a failed rotation left the file closed" do
+        allow(::File).to receive(:rename).and_raise(Errno::EACCES)
+        expect { 2.times { shift_device.write("a" * 10) } }.to output(/shifting failed|rotation|writing failed/).to_stderr
+        expect(shift_device.to_io).to be_closed
+
+        expect { shift_device.flush }.not_to raise_error
+      end
+
+      %i[multi_delegator balancer multi_logger].each do |type|
+        it "works inside a #{type}" do
+          error_io = StringIO.new
+          logger = LogStashLogger.new(
+            type: type, sync: false, error_logger: ::Logger.new(error_io),
+            outputs: [{ type: :file, path: period_file.path, shift_age: 'daily' }]
+          )
+          logger.info("test")
+          logger.flush
+
+          expect(error_io.string).to be_empty
+          expect(::File.read(period_file.path)).to include('"message":"test"')
+          logger.close
+        end
+      end
+    end
+
     it "uses shift_period_suffix for time-based rotation" do
       period_device.write("a")
       period_device.io.send(:shift_log_period, Time.new(2026, 1, 22))
