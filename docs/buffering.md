@@ -112,6 +112,9 @@ Process.daemon
 A forked process also opens its own connection the first time it logs. It never
 writes to the connection it inherited and never closes it in a way the server
 sees, such as ending a TLS session, so the parent's connection keeps working.
+Kinesis and Firehose are the exception: emptying the AWS SDK's connection pools
+ends the idle sessions the parent had open, so the parent's next request may need
+one of the SDK's automatic retries on a new connection.
 
 ## Sync Mode
 
