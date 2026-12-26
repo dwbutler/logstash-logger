@@ -11,7 +11,7 @@ module LogStashLogger
         super
 
         @buffer_group = nil
-        @buffer_max_items = opts[:buffer_max_items]
+        @buffer_max_items = parse_buffer_max_items(opts[:buffer_max_items])
         @buffer_max_interval = parse_buffer_max_interval(opts[:buffer_max_interval])
         @drop_messages_on_flush_error =
           if opts.key?(:drop_messages_on_flush_error)
@@ -143,6 +143,17 @@ module LogStashLogger
         bytes
       rescue TypeError
         raise ArgumentError, "max_record_bytes must be a positive number of bytes: #{value.inspect}"
+      end
+
+      # Records to hold before flushing, or nil for the buffer's default. Only
+      # Strings are converted, always as decimal: Integer("010") alone is 8.
+      def parse_buffer_max_items(value)
+        return nil if !value || value.to_s.strip.empty?
+        items = value.is_a?(String) ? Integer(value, 10) : value
+        raise TypeError unless items.is_a?(Numeric)
+        items
+      rescue TypeError, ArgumentError
+        raise ArgumentError, "buffer_max_items must be a whole number: #{value.inspect}"
       end
 
       # Seconds between flushes, or nil for the buffer's default. Only Strings

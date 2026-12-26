@@ -160,3 +160,41 @@ describe LogStashLogger::Device::Connectable, 'buffer_max_interval' do
     [2, 0.5, Rational(1, 2), ActiveSupport::Duration.seconds(2)].each { |number| expect(max_interval(device(number))).to equal(number) }
   end
 end
+
+describe LogStashLogger::Device::Connectable, 'buffer_max_items' do
+  def device(items, **opts)
+    RecordingDevice.new(buffer_max_items: items, buffer_max_interval: 3600, **opts)
+  end
+
+  def max_items(dev)
+    dev.instance_variable_get(:@buffer_config)[:max_items]
+  end
+
+  it 'keeps the records logged when given as a String' do
+    dev = device('3')
+    logger = ::Logger.new(dev, formatter: ->(_severity, _time, _progname, message) { message })
+    expect { %w[a b c].each { |message| logger.info(message) } }.not_to output.to_stderr
+
+    expect(dev.lines).to eq(%w[a b c])
+  end
+
+  it 'reads a String as a decimal number' do
+    { '10' => 10, '010' => 10, ' 7 ' => 7, '0' => 0, '-1' => -1 }.each do |string, number|
+      expect(max_items(device(string))).to eq(number)
+    end
+  end
+
+  it 'uses the default for nil or a blank String' do
+    [nil, '', ' '].each { |blank| expect(max_items(device(blank))).to eq(50) }
+  end
+
+  it 'rejects a value that is not a whole number' do
+    ['many', '5 items', '2.5', '0x10', [5]].each do |invalid|
+      expect { device(invalid) }.to raise_error(ArgumentError, "buffer_max_items must be a whole number: #{invalid.inspect}")
+    end
+  end
+
+  it 'leaves numeric values as they are' do
+    [2, 2.5, Rational(5, 2)].each { |number| expect(max_items(device(number))).to equal(number) }
+  end
+end
