@@ -74,6 +74,7 @@ module LogStashLogger
         buffer_receive(message, @buffer_group)
       end
 
+      # Without arguments, flushes only when a batch is due: Rails calls this after every request.
       def flush(*args)
         if args.empty?
           buffer_flush

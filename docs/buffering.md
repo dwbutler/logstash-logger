@@ -86,6 +86,19 @@ The UDP output replaces a record that does not fit in one datagram with a small 
 that says so and gives its size, so the collector still sees it. See
 [Errno::EMSGSIZE](troubleshooting.md#errnoemsgsize---message-too-long).
 
+## Flushing a logger
+
+On a buffered output, `logger.flush` sends the buffered records only when a batch is
+due: when the buffer holds `buffer_max_items` records, or `buffer_max_interval` seconds
+have passed since the last successful flush. Otherwise, or while another flush is
+running, it sends nothing. It returns `true` either way.
+
+This is because Rails calls `flush` on its logger after every request. Sending each
+time would make every request's thread wait for the log collector.
+
+To send everything now, call `logger.close`. The logger can be used again afterwards;
+see [Closing a logger](#closing-a-logger).
+
 ## Closing a logger
 
 `logger.close` flushes the buffer one last time, stops the background flush
@@ -93,6 +106,13 @@ thread and closes the connection. A closed logger can still be used: the next lo
 call reconnects and starts the flush thread again. Records the final flush could
 not send stay in the buffer and are sent with the next flush; they are not
 retried while the logger is closed.
+
+The final flush waits up to `final_flush_timeout` seconds for a flush that is already
+running.
+
+On outputs that are not buffered, `close` closes the file of a `file` output, and the
+next log call reopens it. It does nothing to `stdout` and `stderr`. An `io` output
+closes the IO object you passed in, and records logged after that are lost.
 
 ## Forking
 
@@ -102,8 +122,7 @@ sends them, including from its exit-time flush.
 If the original process ends without running its exit hooks, as it does with
 `Process.daemon` or `exit!`, those records are lost. Call `logger.close` just
 before forking to send them; the new process can keep using the logger.
-`logger.flush` is not enough, because it sends nothing until the buffer is full
-or `buffer_max_interval` has passed.
+`logger.flush` is not enough; see [Flushing a logger](#flushing-a-logger).
 ```ruby
 logger.close
 Process.daemon
