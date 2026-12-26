@@ -68,8 +68,10 @@ module LogStashLogger
   end
 
   # Each child logger gets the top-level options, including the top-level
-  # formatter and customize_event; an output's own options win.
+  # formatter and customize_event; an output's own options win. The type is not
+  # passed on, so an output without one gets it from its URI, or is UDP.
   def self.build_multi_logger(opts, inherited = {})
+    opts.delete(:type)
     output_configurations = opts.delete(:outputs) || []
     loggers = output_configurations.map do |config|
       logger_opts = inherited.merge(opts).merge(config)

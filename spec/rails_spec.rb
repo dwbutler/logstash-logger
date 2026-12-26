@@ -147,6 +147,20 @@ describe LogStashLogger do
         end
       end
 
+      context "when configuring a multi logger" do
+        it "takes an output's type from its URI" do
+          app.config.logstash = {
+            type: :multi_logger,
+            outputs: [{ uri: file_uri }, { type: :io, io: io }]
+          }
+          LogStashLogger.setup(app)
+          subject.error("from rails")
+
+          expect(File.read(file.path)).to include("from rails")
+          expect(io.string).to include("from rails")
+        end
+      end
+
       context "when logstash is not configured" do
         before(:each) do
           LogStashLogger.setup(app)
