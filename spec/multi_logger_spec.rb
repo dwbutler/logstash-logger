@@ -1,6 +1,8 @@
 require 'logstash-logger'
 require 'active_support'
+require 'socket'
 require 'stringio'
+require 'tempfile'
 
 describe LogStashLogger::MultiLogger do
   include_context 'device'
@@ -98,5 +100,60 @@ describe LogStashLogger::MultiLogger do
     end
 
     subject.log(::Logger::DEBUG, "test")
+  end
+
+  describe "output type" do
+    let(:server) { TCPServer.new('127.0.0.1', 0) }
+    let(:server_uri) { "tcp://127.0.0.1:#{server.addr[1]}" }
+
+    after { server.close }
+
+    def received_message
+      expect(IO.select([server], nil, nil, 5)).to be_truthy, "nothing connected to the output's URI"
+      client = server.accept
+      JSON.parse(client.gets)['message']
+    ensure
+      client.close if client
+    end
+
+    it "comes from the URI of an output without its own type" do
+      multi = LogStashLogger.new(
+        type: :multi_logger,
+        sync: true,
+        outputs: [{ uri: server_uri }, { type: :file, path: file.path }]
+      )
+
+      multi.info("to both")
+
+      expect(JSON.parse(File.read(file.path))['message']).to eq("to both")
+      expect(received_message).to eq("to both")
+    end
+
+    it "comes from the URI in a nested multi_logger" do
+      multi = LogStashLogger.new(
+        type: :multi_logger,
+        sync: true,
+        outputs: [{ type: :multi_logger, outputs: [{ uri: server_uri }, { type: :io, io: io }] }]
+      )
+
+      multi.info("nested")
+
+      expect(JSON.parse(io.string)['message']).to eq("nested")
+      expect(received_message).to eq("nested")
+    end
+
+    it "is UDP for an output with neither a type nor a URI" do
+      multi = LogStashLogger.new(type: :multi_logger, outputs: [{ port: port }])
+      expect(multi.loggers[0].device).to be_a LogStashLogger::Device::UDP
+
+      expect { LogStashLogger.new(type: :multi_logger, outputs: [{}]) }
+        .to raise_error(ArgumentError, "Port is required")
+    end
+
+    it "does not modify the options hash" do
+      opts = { type: :multi_logger, outputs: [{ uri: file_uri }] }
+      expect { LogStashLogger.new(opts) }
+        .not_to change { opts.merge(outputs: opts[:outputs].map(&:dup)) }
+    end
   end
 end
