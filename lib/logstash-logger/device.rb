@@ -8,6 +8,14 @@ module LogStashLogger
     # change that, so these replace the ones from the query.
     REDISS_OPTIONS = {type: 'redis', ssl_enable: true, ssl: nil, url: nil}.freeze
 
+    # The query of an http:// or https:// URI can set these options. Any other
+    # parameter, even one named like another option, belongs to the collector.
+    HTTP_QUERY_OPTIONS = %i[
+      sync buffer_max_items buffer_max_interval buffer_flush_at_exit
+      drop_messages_on_flush_error drop_messages_on_full_buffer
+      final_flush_timeout max_record_bytes format content_type
+    ].freeze
+
     autoload :Base, 'logstash-logger/device/base'
     autoload :Connectable, 'logstash-logger/device/connectable'
     autoload :Socket, 'logstash-logger/device/socket'
@@ -47,11 +55,24 @@ module LogStashLogger
       if (uri = opts[:uri])
         require 'uri'
         parsed = parse_uri(uri)
+        return parse_http_uri(parsed) if %w[http https].include?(parsed.scheme)
+
         options = {type: parsed.scheme, host: parsed.host, port: parsed.port, path: parsed.path}
           .merge(parse_uri_query(parsed.query))
         options.merge!(REDISS_OPTIONS) if parsed.scheme == 'rediss'
         options[:type] == 'redis' ? parse_uri_credentials(parsed).merge(options) : options
       end
+    end
+
+    # The HTTP output takes a URL, so the URI becomes that, without the options
+    # in its query. The other parameters are kept exactly as they were written.
+    def self.parse_http_uri(parsed)
+      options, rest = parsed.query.to_s.split('&', -1).partition do |parameter|
+        parse_uri_query(parameter).keys.any? { |key| HTTP_QUERY_OPTIONS.include?(key) }
+      end
+      parsed.query = (rest.join('&') unless rest.empty?) if options.any?
+
+      parse_uri_query(options.join('&')).merge(type: 'http', url: parsed)
     end
 
     # The original error repeats the URI, which can contain a password

@@ -4,6 +4,9 @@ module LogStashLogger
     class File < Base
       def initialize(opts)
         super
+        # On by default, as in Ruby's own Logger. Otherwise Ruby holds records
+        # in memory, and a process forked meanwhile writes them again.
+        @sync = true if @sync.nil?
         @path = opts[:path] || fail(ArgumentError, "Path is required")
         @shift_age = opts[:shift_age]
         @shift_size = opts[:shift_size]
@@ -24,11 +27,11 @@ module LogStashLogger
           log_device_options[:shift_size] = @shift_size unless @shift_size.nil?
           log_device_options[:shift_period_suffix] = @shift_period_suffix unless @shift_period_suffix.nil?
           @io = ::Logger::LogDevice.new(@path, **log_device_options)
-          @io.dev.sync = self.sync unless self.sync.nil?
+          @io.dev.sync = sync
         else
           @io = ::File.open @path, ::File::WRONLY | ::File::APPEND | ::File::CREAT
           @io.binmode
-          @io.sync = self.sync unless self.sync.nil?
+          @io.sync = sync
         end
       end
 
@@ -40,6 +43,18 @@ module LogStashLogger
         open
       rescue => e
         log_error(e)
+      end
+
+      # LogDevice has no flush, so this flushes the file it writes to. The lock
+      # keeps another thread from rotating the file meanwhile. A rotation that
+      # failed leaves the file closed, with nothing to flush.
+      def flush
+        log_device = @io
+        return super unless log_device.is_a?(::Logger::LogDevice)
+
+        log_device.synchronize do
+          log_device.dev.flush unless log_device.dev.closed?
+        end
       end
 
       # Reopens the file when it has no open handle (after close, or after a

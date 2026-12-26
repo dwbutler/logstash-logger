@@ -110,6 +110,11 @@ module LogStashLogger
         @io = nil
       end
 
+      # Leaves out the AWS options other than the region
+      def inspect
+        "#<#{self.class} stream=#{@stream.inspect} aws_region=#{@aws_region.inspect}>"
+      end
+
       private
 
       # Overrides Connectable's. Called by forget_connection_after_fork the
