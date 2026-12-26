@@ -5,7 +5,7 @@ module LogStashLogger
     class Connectable < Base
       include LogStashLogger::Buffer
 
-      DEFAULT_FINAL_FLUSH_TIMEOUT = 5
+      DEFAULT_FINAL_FLUSH_TIMEOUT = 10
 
       attr_accessor :buffer_logger
 

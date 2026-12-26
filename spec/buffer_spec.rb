@@ -469,6 +469,11 @@ describe LogStashLogger::Buffer, 'exit-time flush' do
     expect(LogStashLogger::Buffer::AT_EXIT_REGISTRY.key?(device)).to be(false)
   end
 
+  it 'waits up to 10 seconds for a running flush by default' do
+    device = RecordingDevice.new
+    expect(device.instance_variable_get(:@buffer_config)[:final_flush_timeout]).to eq(10)
+  end
+
   describe 'when another flush is stuck' do
     def stuck_device(**opts)
       device = RecordingDevice.new({ buffer_max_interval: 3600 }.merge(opts))
