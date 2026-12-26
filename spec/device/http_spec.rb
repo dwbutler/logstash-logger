@@ -151,6 +151,26 @@ describe LogStashLogger::Device::HTTP, 'errors reported to error_logger' do
   end
 end
 
+describe LogStashLogger::Device::HTTP, 'with an invalid url' do
+  def device(**opts)
+    LogStashLogger::Device.new({ type: :http, url: 'http://localhost', buffer_flush_at_exit: false }.merge(opts))
+  end
+
+  ['http://user:made up@localhost', 'https://user:made/up@localhost', 'http://user:made-up@localhost:port',
+   "http://user:m\u00E1de@localhost", 'mailto:made-up'].each do |url|
+    it "does not repeat #{url.inspect} in the error" do
+      expect { device(url: url) }.to raise_error(URI::InvalidURIError) { |e|
+        expect(e.message).to start_with('url is not a valid URL')
+        expect(e.cause).to be_nil
+      }
+    end
+  end
+
+  it 'still raises an ArgumentError for a missing url' do
+    expect { device(url: nil) }.to raise_error(ArgumentError, /expected URI object or URI string/)
+  end
+end
+
 describe LogStashLogger::Device::HTTP, 'records the collector rejects' do
   let(:url) { 'http://localhost' }
   let(:error_log) { StringIO.new }

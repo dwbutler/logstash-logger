@@ -39,7 +39,7 @@ module LogStashLogger
 
       def connect
         validate_ssl_enable! if @ssl_enabled
-        @io = ::Redis.new(@redis_options)
+        @io = build_client
       end
 
       def reconnect
@@ -81,6 +81,18 @@ module LogStashLogger
       end
 
       private
+
+      # The client's errors about its url option repeat the URL
+      def build_client
+        ::Redis.new(@redis_options)
+      rescue ::URI::InvalidURIError
+        raise ::URI::InvalidURIError,
+          "url is not a valid URL. Special characters in it must be percent-encoded.", cause: nil
+      rescue ArgumentError => e
+        raise unless @redis_options[:url] && e.message.start_with?('Unknown URL scheme', 'invalid value for Integer')
+        raise ArgumentError,
+          "url is not a valid Redis URL. Use redis://host:port/db, rediss://host:port/db or unix://path.", cause: nil
+      end
 
       # Only Strings are converted: ENV and URI query values arrive as strings.
       def convert_numbers(opts)
