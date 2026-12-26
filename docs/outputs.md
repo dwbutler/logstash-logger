@@ -72,5 +72,3 @@ LogStashLogger.new \
   url: 'https://logs.example.com/ingest',
   headers: { 'Authorization' => "Bearer #{ENV.fetch('LOG_TOKEN')}" }
 ```
-
-Header values must be strings. A `Content-Type` set in `headers` overrides the default and the `content_type` option.
