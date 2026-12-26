@@ -91,6 +91,11 @@ module LogStashLogger
         deliver_one_at_a_time(messages, topic)
       end
 
+      # Leaves out the TLS options and the client
+      def inspect
+        "#<#{self.class} topic=#{@topic.inspect}>"
+      end
+
       private
 
       # One record the broker or client will never accept fails the whole batch.

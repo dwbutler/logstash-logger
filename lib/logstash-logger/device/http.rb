@@ -55,6 +55,11 @@ module LogStashLogger
         raise
       end
 
+      # Leaves out the headers and the rest of the URL
+      def inspect
+        "#<#{self.class} host=#{@url&.host.inspect} format=#{@format.inspect}>"
+      end
+
       private
 
       # The original error repeats the URL
