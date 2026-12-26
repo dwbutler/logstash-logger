@@ -190,6 +190,30 @@ describe LogStashLogger::Device::Redis do
       end
     end
 
+    context "with a url the client rejects" do
+      ["redis://user:made up@localhost", "redis://user:made-up@localhost:port"].each do |url|
+        it "does not repeat #{url.inspect} in the error" do
+          expect { connect(url: url, error_logger: logger) }.to raise_error(URI::InvalidURIError) { |e|
+            expect(e.message).to start_with("url is not a valid URL")
+            expect(e.cause).to be_nil
+          }
+        end
+      end
+
+      ["http://user:made-up@localhost", "redis://localhost/made-up"].each do |url|
+        it "does not repeat #{url.inspect} in the error" do
+          expect { connect(url: url, error_logger: logger) }.to raise_error(ArgumentError) { |e|
+            expect(e.message).to include("url").or include("uri scheme")
+            expect(e.full_message).not_to include("made-up")
+          }
+        end
+      end
+
+      it "still names an option the client does not know" do
+        expect { connect(url: "redis://localhost", bogus: 1, error_logger: logger) }.to raise_error(ArgumentError, /bogus/)
+      end
+    end
+
     context "with numeric options given as Strings" do
       # A stub, because not every client version knows every option
       before { allow(Redis).to receive(:new).and_return(redis) }

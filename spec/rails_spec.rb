@@ -3,6 +3,7 @@ require 'logstash-logger'
 require 'logstash-logger/railtie'
 require 'rails/rack/silence_request'
 require 'redis'
+require_relative 'support/http_collector'
 
 module Test
   class Application < ::Rails::Application
@@ -40,6 +41,19 @@ describe LogStashLogger do
 
         it "defaults level to config.log_level" do
           expect(subject.level).to eq(::Logger::INFO)
+        end
+      end
+
+      context "when configured with a file" do
+        [true, false].each do |autoflush|
+          it "sets sync to #{autoflush} when autoflush_log is #{autoflush}" do
+            allow(app.config).to receive(:autoflush_log).and_return(autoflush)
+            app.config.logstash.type = :file
+            app.config.logstash.path = file.path
+            LogStashLogger.setup(app)
+
+            expect(subject.device.to_io.sync).to be(autoflush)
+          end
         end
       end
 
@@ -122,6 +136,36 @@ describe LogStashLogger do
         end
       end
 
+      context "when configured with an HTTP URI" do
+        let(:collector) { HTTPCollector.new }
+        let(:uri) { "http://127.0.0.1:#{collector.port}/in?token=a&buffer_max_items=75" }
+
+        after { collector.close }
+
+        def expect_delivery
+          LogStashLogger.setup(app)
+          app.config.logger.error("from rails")
+          app.config.logger.close
+
+          request = collector.request
+          expect(request.messages).to eq(["from rails"])
+          expect(request.target).to eq("/in?token=a")
+        end
+
+        it "delivers records to it" do
+          app.config.logstash.uri = uri
+          expect_delivery
+          expect(subject.device.instance_variable_get(:@buffer_config)).to include(max_items: 75)
+        end
+
+        %i[multi_delegator balancer multi_logger].each do |type|
+          it "delivers records to it inside a #{type}" do
+            app.config.logstash = { type: type, outputs: [{ uri: uri }] }
+            expect_delivery
+          end
+        end
+      end
+
       context "when configuring a multi delegator" do
         before(:each) do
           app.config.logstash.type = :multi_delegator
@@ -158,6 +202,106 @@ describe LogStashLogger do
 
           expect(File.read(file.path)).to include("from rails")
           expect(io.string).to include("from rails")
+        end
+      end
+
+      context "when configured with an Array" do
+        let(:collector) { HTTPCollector.new }
+        let(:log_file) { Tempfile.new('rails-log') }
+        let(:other_io) { StringIO.new }
+
+        after { collector.close }
+
+        def setup_outputs(*outputs)
+          app.config.logstash = outputs
+          LogStashLogger.setup(app)
+          app.config.logger
+        end
+
+        def messages(text)
+          text.lines.map { |line| JSON.parse(line)['message'] }
+        end
+
+        it "sends each record to one output per entry" do
+          logger = setup_outputs({ uri: "http://127.0.0.1:#{collector.port}/in" }, { type: :file, path: file.path }, { type: :io, io: io })
+          expect(logger).to be_a LogStashLogger::MultiLogger
+          logger.error("from rails")
+          logger.close
+
+          expect(collector.request.messages).to eq(["from rails"])
+          expect(messages(File.read(file.path))).to eq(["from rails"])
+          expect(messages(io.string)).to eq(["from rails"])
+        end
+
+        it "works with a single entry" do
+          setup_outputs({ type: :io, io: io }).error("from rails")
+          expect(messages(io.string)).to eq(["from rails"])
+        end
+
+        it "accepts OrderedOptions entries" do
+          setup_outputs(ActiveSupport::OrderedOptions.new.merge!(type: :io, io: io)).error("from rails")
+          expect(messages(io.string)).to eq(["from rails"])
+        end
+
+        it "gives each entry its own formatter" do
+          setup_outputs({ type: :io, io: io, formatter: ->(*, msg) { "plain #{msg}" } }, { type: :io, io: other_io }).error("from rails")
+          expect(io.string).to eq("plain from rails")
+          expect(messages(other_io.string)).to eq(["from rails"])
+        end
+
+        it "uses the Rails log path for a file without a path" do
+          allow(app.config.paths["log"]).to receive(:first).and_return(log_file.path)
+          setup_outputs({ type: :file }, { type: :io, io: io }).error("from rails")
+          expect(messages(File.read(log_file.path))).to eq(["from rails"])
+        end
+
+        it "applies autoflush_log to every entry, as it does to a Hash" do
+          [true, false].each do |autoflush|
+            allow(app.config).to receive(:autoflush_log).and_return(autoflush)
+            app.config.logstash = { type: :file, path: file.path, sync: !autoflush }
+            LogStashLogger.setup(app)
+            expect(app.config.logger.device.sync).to eq(autoflush)
+
+            logger = setup_outputs({ type: :file, path: file.path, sync: !autoflush }, { uri: file_uri })
+            expect(logger.loggers.map { |child| child.device.sync }).to eq([autoflush, autoflush])
+          end
+        end
+
+        it "uses config.log_level for every output" do
+          allow(app.config).to receive(:log_level).and_return(:warn)
+          logger = setup_outputs({ type: :io, io: io }, { type: :io, io: other_io })
+          logger.info("too low")
+          logger.warn("kept")
+
+          expect(logger.level).to eq(::Logger::WARN)
+          expect([io, other_io].map { |output| messages(output.string) }).to eq([["kept"], ["kept"]])
+        end
+
+        it "supports tagging, silencing and reset through Rails.logger's broadcast" do
+          logger = setup_outputs({ type: :io, io: io }, { type: :file, path: file.path })
+          broadcast = ActiveSupport::BroadcastLogger.new(logger)
+          broadcast.tagged("tag") { broadcast.error("tagged") }
+          broadcast.silence { broadcast.info("silenced") }
+          old_file = logger.loggers.last.device.io
+          broadcast.reset
+          broadcast.error("after reset")
+
+          expect(old_file).to be_closed
+          [io.string, File.read(file.path)].each do |text|
+            expect(messages(text)).to eq(["tagged", "after reset"])
+            expect(JSON.parse(text.lines.first)["tags"]).to eq(["tag"])
+          end
+        end
+
+        it "does not change the Array or its entries" do
+          outputs = [{ uri: file_uri }.freeze, { type: :io, io: io }.freeze].freeze
+          app.config.logstash = outputs
+          LogStashLogger.setup(app)
+          expect(app.config.logstash).to equal(outputs)
+        end
+
+        it "does not set up a logger when it is empty" do
+          expect(setup_outputs).to be_nil
         end
       end
 

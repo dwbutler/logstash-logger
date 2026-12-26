@@ -19,21 +19,21 @@ module LogStashLogger
         @buffer_max_interval = parse_buffer_max_interval(opts[:buffer_max_interval])
         @drop_messages_on_flush_error =
           if opts.key?(:drop_messages_on_flush_error)
-            opts.delete(:drop_messages_on_flush_error)
+            parse_boolean(opts.delete(:drop_messages_on_flush_error))
           else
             false
           end
 
         @drop_messages_on_full_buffer =
           if opts.key?(:drop_messages_on_full_buffer)
-            opts.delete(:drop_messages_on_full_buffer)
+            parse_boolean(opts.delete(:drop_messages_on_full_buffer))
           else
             true
           end
 
         @buffer_flush_at_exit =
           if opts.key?(:buffer_flush_at_exit)
-            opts.delete(:buffer_flush_at_exit)
+            parse_boolean(opts.delete(:buffer_flush_at_exit))
           else
             true
           end

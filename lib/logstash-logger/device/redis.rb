@@ -39,7 +39,7 @@ module LogStashLogger
 
       def connect
         validate_ssl_enable! if @ssl_enabled
-        @io = ::Redis.new(@redis_options)
+        @io = build_client
       end
 
       def reconnect
@@ -82,6 +82,18 @@ module LogStashLogger
 
       private
 
+      # The client's errors about its url option repeat the URL
+      def build_client
+        ::Redis.new(@redis_options)
+      rescue ::URI::InvalidURIError
+        raise ::URI::InvalidURIError,
+          "url is not a valid URL. Special characters in it must be percent-encoded.", cause: nil
+      rescue ArgumentError => e
+        raise unless @redis_options[:url] && e.message.start_with?('Unknown URL scheme', 'invalid value for Integer')
+        raise ArgumentError,
+          "url is not a valid Redis URL. Use redis://host:port/db, rediss://host:port/db or unix://path.", cause: nil
+      end
+
       # Only Strings are converted: ENV and URI query values arrive as strings.
       def convert_numbers(opts)
         SECONDS_OPTIONS.each do |name|
@@ -110,17 +122,12 @@ module LogStashLogger
       # The client's own option is ssl, which wins when both are set. A false
       # ssl_enable is only removed, so that a rediss:// url still uses TLS.
       def translate_ssl_enable(opts)
-        opts[:ssl] = ssl_value(opts[:ssl]) if opts[:ssl].is_a?(String)
-        return unless ssl_value(opts.delete(:ssl_enable))
+        opts[:ssl] = parse_boolean(opts[:ssl]) if opts[:ssl].is_a?(String)
+        return unless parse_boolean(opts.delete(:ssl_enable))
         return unless opts[:ssl].nil?
         opts[:ssl] = true
         @ssl_enabled = true
         opts[:driver] ||= :ruby if client_version >= 5
-      end
-
-      # A String, such as a value from a URI, enables TLS unless it is "false"
-      def ssl_value(value)
-        value.is_a?(String) ? !value.strip.casecmp?('false') : value
       end
 
       # With client 5 and later, ssl_enable supports the client's ruby driver,

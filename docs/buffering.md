@@ -15,7 +15,7 @@ You can configure buffering behavior by passing the following options to LogStas
 * `:buffer_max_interval` - Max number of seconds to wait between flushes. Defaults to 5. Can be a numeric String, such as a value from `ENV`.
 * `:drop_messages_on_flush_error` - Drop messages when there is a flush error. Defaults to false.
 * `:drop_messages_on_full_buffer` - Drop messages when the buffer is full. Defaults to true.
-* `:sync` - Flush buffer every time a message is received (blocking). Defaults to false.
+* `:sync` - Flush buffer every time a message is received (blocking). Defaults to false, except for file outputs; see [Sync Mode](#sync-mode).
 * `:buffer_flush_at_exit` - Flush messages when exiting the program. Defaults to true.
 * `:final_flush_timeout` - How long, in seconds, the flush at exit or `close` waits for a flush
   that is already running, for example one stuck on an unresponsive collector. Defaults to 10;
@@ -145,7 +145,9 @@ it improves performance and reduces the likelihood of errors affecting the progr
 You may want to turn sync mode on for testing, for example if you want to see
 log messages immediately after they are written.
 
-It is recommended to turn sync mode on for file and Unix socket outputs. This
+It is recommended to turn sync mode on for Unix socket outputs. This
 ensures that log messages from different threads or processes are written correctly on separate lines.
+
+For file outputs, `sync` defaults to `true`, for the same reason. This costs a write to the file for each record. With `sync: false`, Ruby holds records in memory and writes many at once, which is faster, but a process that is killed loses the records it holds, and a forked process writes the ones it inherited again. If you turn `sync` off, call `logger.flush` just before forking. In Rails, `config.autoflush_log` sets `sync`, and is on by default.
 
 See [#44](https://github.com/dwbutler/logstash-logger/issues/44) for more details.
