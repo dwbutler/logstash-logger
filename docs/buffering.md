@@ -12,7 +12,7 @@ buffer. This functionality is implemented using a fork of
 You can configure buffering behavior by passing the following options to LogStashLogger:
 
 * `:buffer_max_items` - Max number of items to buffer before flushing. Defaults to 50.
-* `:buffer_max_interval` - Max number of seconds to wait between flushes. Defaults to 5.
+* `:buffer_max_interval` - Max number of seconds to wait between flushes. Defaults to 5. Can be a numeric String, such as a value from `ENV`.
 * `:drop_messages_on_flush_error` - Drop messages when there is a flush error. Defaults to false.
 * `:drop_messages_on_full_buffer` - Drop messages when the buffer is full. Defaults to true.
 * `:sync` - Flush buffer every time a message is received (blocking). Defaults to false.
