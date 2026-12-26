@@ -339,6 +339,67 @@ describe LogStashLogger::Device::Connectable, '#close' do
     expect(device.lines).to eq(['a'])
   end
 
+  # close kills the timer. A kill raises nothing the flush could rescue, unlike
+  # the failed send above.
+  context 'while the flush timer is sending a batch' do
+    let(:sending) { Queue.new }
+
+    # Pauses the timer inside a socket write until close kills it
+    def hold_send
+      sending << Thread.current
+      Queue.new.pop
+    end
+
+    def close_during_send(device)
+      timer = device.timer
+      expect(sending.pop).to equal(timer)
+      device.close(flush: false)
+      expect(timer.join(5)).to be_truthy
+      expect(device.timer).to be_nil
+      device.gate = nil
+    end
+
+    it 'keeps the batch for the next flush' do
+      device = RecordingDevice.new(buffer_max_interval: 0.05)
+      device.gate = -> { hold_send }
+      device.write('a')
+      close_during_send(device)
+
+      device.write('b')
+      device.buffer_flush(final: true)
+      expect(device.lines).to contain_exactly('a', 'b')
+    end
+
+    it 'does not stay full when the batch was buffer_max_items long' do
+      device = RecordingDevice.new(buffer_max_items: 1, buffer_max_interval: 0.05)
+      timer = device.timer
+      # The write that fills the buffer flushes it itself. Fail that send, so
+      # the timer retries the batch.
+      device.gate = -> { Thread.current.equal?(timer) ? hold_send : raise(IOError, 'closed stream') }
+      device.write('a')
+      close_during_send(device)
+
+      device.buffer_flush(final: true)
+      device.write('b')
+      device.buffer_flush(final: true)
+      expect(device.lines).to eq(%w[a b])
+    end
+
+    it 'does not send the groups it already delivered again' do
+      device = RecordingDevice.new(buffer_max_interval: 0.05)
+      device.gate = -> { hold_send if device.lines.any? }
+      # Keeps the timer from flushing until both groups are in the buffer
+      device.state[:flush_mutex].synchronize do
+        device.buffer_receive('a', 'delivered')
+        device.buffer_receive('b', 'interrupted')
+      end
+      close_during_send(device)
+
+      device.buffer_flush(final: true)
+      expect(device.lines).to eq(%w[a b])
+    end
+  end
+
   it 'stops the timer and closes the connection even when the final flush raises' do
     hook_raises = Class.new(RecordingDevice) do
       def on_flush_error(_e)
@@ -350,6 +411,7 @@ describe LogStashLogger::Device::Connectable, '#close' do
     device.write('a')
 
     expect { device.close }.not_to raise_error
+    expect(device.state[:pending_count]).to eq(1)
     expect(device.timer).to be_nil
     expect(device).not_to be_connected
   end
