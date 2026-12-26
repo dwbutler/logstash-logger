@@ -61,6 +61,8 @@ module LogStashLogger
       case key
       when 'buffer_max_items'
         value.to_i
+      when 'buffer_max_interval'
+        Float(value)
       else
         value
       end

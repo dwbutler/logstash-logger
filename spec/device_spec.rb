@@ -51,6 +51,11 @@ describe LogStashLogger::Device do
       end
     end
 
+    context "when uri includes buffer_max_interval" do
+      let(:uri_config) { {uri: "udp://localhost:5228?buffer_max_interval=0.5"} }
+      it { is_expected.to include(buffer_max_interval: 0.5) }
+    end
+
     context "when uri is invalid" do
       let(:uri_config) { invalid_uri_config }
       specify { expect { parse_uri_config }.to raise_error(URI::InvalidURIError) }
