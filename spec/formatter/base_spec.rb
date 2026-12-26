@@ -363,6 +363,18 @@ describe LogStashLogger::Formatter::Base do
         end
       end
 
+      context "message field is not a String" do
+        let(:message) { { 'message' => 12345 } }
+
+        it "keeps the message" do
+          LogStashLogger.configure do |config|
+            config.max_message_size = 2
+          end
+
+          expect(event['message']).to eq(12345)
+        end
+      end
+
       context "event without message field" do
         let(:message) do
           { 'test_field' => 'test', 'foo' => 'bar' }
