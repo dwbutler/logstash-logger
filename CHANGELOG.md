@@ -1,3 +1,61 @@
+## 2.0.0
+
+This release is about not losing logs and not blocking the application: a slow or unreachable collector, a full buffer, a forked process or one failing output now does much less damage. Read Breaking Changes before upgrading if you log JSON strings or Hashes with their own `severity` or `@timestamp`, use Redis, a `balancer` or a `multi_logger`, call `Process.daemon`, or silence `Rails.logger`. The new timeouts and full-buffer behavior affect every app that uses a buffered output.
+
+### Breaking Changes
+- `severity`, `@timestamp` and `@version` in a logged JSON string or Hash no longer replace the logger's own values. They are moved under `message_fields`. This affects formatters such as lograge and yarder that write their own `@timestamp`. For the old behavior, set `config.trust_message_fields = true` in `LogStashLogger.configure`. `LogStash::Event` messages keep their own values. [#200](https://github.com/dwbutler/logstash-logger/pull/200)
+- `customize_event` blocks see every top-level field under a String key. Read `event['user']`, not `event[:user]`, even if the field was logged with a Symbol key. A single `tags` value, such as `"tags":"api"`, becomes an Array. [#200](https://github.com/dwbutler/logstash-logger/pull/200)
+- TCP and Unix socket outputs give up instead of waiting without limit. TCP has a `connect_timeout` of 5 seconds, which includes the TLS handshake, and both have a `write_timeout` of 5 seconds. The records stay in the buffer and are retried. Set either option to `nil` for the old behavior. [#202](https://github.com/dwbutler/logstash-logger/pull/202) [#203](https://github.com/dwbutler/logstash-logger/pull/203) [#204](https://github.com/dwbutler/logstash-logger/pull/204) [#205](https://github.com/dwbutler/logstash-logger/pull/205)
+- The flush at exit or `close` waits at most 10 seconds for a flush that is already running, then gives up and logs how many records were not sent. Raise `final_flush_timeout` if your collector is slow, or set it to `nil` to wait forever as before. [#206](https://github.com/dwbutler/logstash-logger/pull/206)
+- When the buffer is full, only the new record is dropped. Before, everything already in the buffer was discarded to make room, so after an outage you now receive the oldest records instead of the newest. To wait for room instead of dropping, set `drop_messages_on_full_buffer: false`, as before. [#193](https://github.com/dwbutler/logstash-logger/pull/193)
+- The log call that fills the buffer now flushes it, and waits while it does. With an unreachable collector that can take as long as `connect_timeout`, at most once per `buffer_max_interval`. Before, only the background thread flushed. No option restores that, but a higher `buffer_max_items` makes it rarer. [#192](https://github.com/dwbutler/logstash-logger/pull/192)
+- `close` stops the background flush thread, so records it could not send are no longer retried in the background. They are sent after the next log call, or at exit. The logger can still be used after `close`. [#196](https://github.com/dwbutler/logstash-logger/pull/196)
+- A forked process starts with an empty buffer and opens its own connection. Records buffered before the fork are sent only by the parent. If the parent ends without running its exit hooks, as with `Process.daemon` or `exit!`, they are lost: call `logger.close` just before forking. [#207](https://github.com/dwbutler/logstash-logger/pull/207) [#208](https://github.com/dwbutler/logstash-logger/pull/208)
+- Options that cannot work raise an `ArgumentError` when the logger is created. Before, the logger started and then lost records, or ignored the option:
+  - `buffer_max_items` or `buffer_max_interval` that is not a number, including `buffer_max_items=75abc` in a URI, which used to mean 75. [#217](https://github.com/dwbutler/logstash-logger/pull/217) [#218](https://github.com/dwbutler/logstash-logger/pull/218)
+  - `connect_timeout`, `write_timeout` or `final_flush_timeout` that is zero, negative or blank on an output that uses it. Use `nil` for no limit. [#202](https://github.com/dwbutler/logstash-logger/pull/202) [#203](https://github.com/dwbutler/logstash-logger/pull/203) [#204](https://github.com/dwbutler/logstash-logger/pull/204) [#206](https://github.com/dwbutler/logstash-logger/pull/206)
+  - Redis client options such as `timeout`, `db` and `reconnect_attempts` given as a String that is not a number. [#222](https://github.com/dwbutler/logstash-logger/pull/222)
+  - A `multi_logger` output with no `type`, `uri` or `port`. [#223](https://github.com/dwbutler/logstash-logger/pull/223)
+- The user and password in a `redis://` URI are now sent to the server, and win over the `username` and `password` options. Before, they were ignored. If the server does not accept them, it now refuses every record: correct them or remove them from the URI. [#222](https://github.com/dwbutler/logstash-logger/pull/222)
+- `ssl_enable: true` on a Redis output now connects over TLS and verifies the server certificate. With redis client 4 it had no effect, so a logger that sets it for a server without TLS can no longer connect: remove the option. [#220](https://github.com/dwbutler/logstash-logger/pull/220)
+- `ssl=false` in a Redis URI now turns TLS off. Before, any value turned it on. [#222](https://github.com/dwbutler/logstash-logger/pull/222)
+- `balancer` outputs now use the top-level options, such as `sync`, `error_logger` and the buffer options. In Rails this makes them synchronous, because `config.autoflush_log` is on by default. Set `sync: false` on each output to keep them buffered. [#199](https://github.com/dwbutler/logstash-logger/pull/199)
+- `multi_logger` outputs now use the top-level `formatter` and `customize_event`. For the old behavior, set `formatter: :json_lines` and `customize_event: nil` on the output. [#199](https://github.com/dwbutler/logstash-logger/pull/199)
+- An error in one output of a `multi_delegator` or `balancer` goes to `error_logger` instead of being raised. [#199](https://github.com/dwbutler/logstash-logger/pull/199)
+- A UDP record too large for one datagram is replaced by a small record tagged `_logstashlogger_record_too_large`, which gives the original size. Before, it was dropped, so your collector may now receive records it has not seen before. [#198](https://github.com/dwbutler/logstash-logger/pull/198)
+- `Rails.logger.silence`, `config.silence_healthcheck_path` and `benchmark(silence: true)` now silence LogStashLogger too, including every output of a `multi_logger`. Those records used to be sent. To keep them, remove the silencing. [#189](https://github.com/dwbutler/logstash-logger/pull/189) [#211](https://github.com/dwbutler/logstash-logger/pull/211)
+- `LogStashLogger::Device.parse_uri_config` returns `buffer_max_items` as a String, like every other query option, and includes `username` and `password` for a Redis URI. `Device.cast_uri_value` is removed. [#218](https://github.com/dwbutler/logstash-logger/pull/218) [#222](https://github.com/dwbutler/logstash-logger/pull/222)
+
+### Features
+- `headers` option for the HTTP device, to send custom headers such as `Authorization`. [#213](https://github.com/dwbutler/logstash-logger/pull/213)
+- `rediss://` URIs, which select the Redis output and connect over TLS. [#222](https://github.com/dwbutler/logstash-logger/pull/222)
+- `ssl_enable` works on the Redis output with every client version. With client 5 or later it requires the client's `ruby` driver, and on JRuby also jruby-openssl 0.19.0 or later. See [TLS with Redis](docs/ssl.md#tls-with-redis). [#220](https://github.com/dwbutler/logstash-logger/pull/220)
+- `max_datagram_size` option for the UDP output, for hosts or collectors with a limit below 65,507 bytes. [#198](https://github.com/dwbutler/logstash-logger/pull/198)
+- Forked workers no longer need to call `reset`. TCP, UDP, Unix socket, Redis, Kafka, Kinesis and Firehose outputs each open their own connection, and records are not sent twice. Kinesis and Firehose need an `aws-sdk-core` version other than 3.194.2 to 3.196.0. See [Forking](docs/buffering.md#forking). [#207](https://github.com/dwbutler/logstash-logger/pull/207) [#208](https://github.com/dwbutler/logstash-logger/pull/208) [#209](https://github.com/dwbutler/logstash-logger/pull/209) [#210](https://github.com/dwbutler/logstash-logger/pull/210)
+- `buffer_max_items` and `buffer_max_interval` accept Strings, such as values from `ENV` or a URI. A blank value means the default. [#214](https://github.com/dwbutler/logstash-logger/pull/214) [#217](https://github.com/dwbutler/logstash-logger/pull/217) [#218](https://github.com/dwbutler/logstash-logger/pull/218)
+
+### Bug Fixes
+- A full buffer is reported once, followed by the number of records dropped, instead of on every log call. [#194](https://github.com/dwbutler/logstash-logger/pull/194)
+- Resetting the buffer during a flush no longer breaks its count of queued records. [#191](https://github.com/dwbutler/logstash-logger/pull/191)
+- Closed loggers no longer leak a thread, and loggers no longer in use can be garbage-collected. [#196](https://github.com/dwbutler/logstash-logger/pull/196) [#197](https://github.com/dwbutler/logstash-logger/pull/197)
+- `reset` reopens a file output instead of closing it for good, and leaves an IO you passed in open. A closed file output reopens on the next write. [#199](https://github.com/dwbutler/logstash-logger/pull/199) [#160](https://github.com/dwbutler/logstash-logger/issues/160)
+- When one output of a `multi_delegator` fails, the others still receive the record. A `balancer` sends the record to another output instead. [#199](https://github.com/dwbutler/logstash-logger/pull/199)
+- A `multi_logger` output configured only by a `uri` sends its records instead of silently dropping them. [#223](https://github.com/dwbutler/logstash-logger/pull/223)
+- The Redis output connects with client 5 or later when buffer options, `error_logger` or a numeric option in the URI, such as `timeout=5`, are set. [#219](https://github.com/dwbutler/logstash-logger/pull/219) [#222](https://github.com/dwbutler/logstash-logger/pull/222)
+- The error for an invalid `uri` and `inspect` on a Redis output no longer include connection details. [#222](https://github.com/dwbutler/logstash-logger/pull/222)
+- `Rails.logger.reset` works with a `multi_logger`. [#211](https://github.com/dwbutler/logstash-logger/pull/211)
+- A nested `silence` no longer ends the outer one. [#189](https://github.com/dwbutler/logstash-logger/pull/189)
+- Invalid bytes in any field are replaced, instead of the whole record being replaced by a placeholder. [#200](https://github.com/dwbutler/logstash-logger/pull/200)
+- A Hash with a Symbol key for a field the logger also sets, such as `:host` or `:severity`, no longer produces the same field twice or fails to format. [#200](https://github.com/dwbutler/logstash-logger/pull/200)
+- Logging a Hash inside `tagged` no longer changes its `tags` Array. [#200](https://github.com/dwbutler/logstash-logger/pull/200)
+- `max_message_size` no longer makes a record fail when its `message` is not a String. [#216](https://github.com/dwbutler/logstash-logger/pull/216)
+- `LogStashLogger.new` no longer modifies the options Hash passed to it. [#215](https://github.com/dwbutler/logstash-logger/pull/215)
+
+### Other
+- CI runs on every pull request. [#188](https://github.com/dwbutler/logstash-logger/pull/188)
+- Fix random CI failures. [#201](https://github.com/dwbutler/logstash-logger/pull/201) [#221](https://github.com/dwbutler/logstash-logger/pull/221)
+- Internal preparation for the buffer changes. [#190](https://github.com/dwbutler/logstash-logger/pull/190) [#195](https://github.com/dwbutler/logstash-logger/pull/195)
+
 ## 1.1.0
 
 ### Security
