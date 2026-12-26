@@ -330,6 +330,17 @@ config.logstash.outputs = [
 ]
 ```
 
+You can also set `config.logstash` to an Array, which makes a multi logger with one output per entry:
+
+```ruby
+config.logstash = [
+  { type: :file },
+  { uri: ENV['LOGSTASH_URI'] }
+]
+```
+
+Each entry takes the same options as `config.logstash`. As there, a file output without a `path` uses the Rails log path, and `config.autoflush_log` replaces `sync`. No logger is set up for an empty Array.
+
 ## Logging HTTP request data
 
 In web applications, you can log data from HTTP requests (such as headers) using the
