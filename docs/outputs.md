@@ -63,3 +63,12 @@ LogStashLogger.new \
   format: :ndjson,
   content_type: 'application/json'
 ```
+
+To send custom HTTP headers with every request, such as credentials, use `headers`:
+
+```ruby
+LogStashLogger.new \
+  type: :http,
+  url: 'https://logs.example.com/ingest',
+  headers: { 'Authorization' => "Bearer #{ENV.fetch('LOG_TOKEN')}" }
+```

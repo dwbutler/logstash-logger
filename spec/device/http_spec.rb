@@ -79,6 +79,14 @@ describe LogStashLogger::Device::HTTP do
     end
   end
 
+  it "sends custom headers along with the Content-Type" do
+    device = LogStashLogger::Device.new(type: :http, url: 'http://localhost', sync: true, headers: { "Authorization" => "Bearer secret" })
+    expect(Net::HTTP).to receive(:post)
+      .with(anything, anything, { "Content-Type" => "application/json", "Authorization" => "Bearer secret" })
+      .and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
+    device.write_batch(["{}"])
+  end
+
   it "does not raise on a successful response" do
     allow(Net::HTTP).to receive(:post).and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
     expect { http_device.write_batch(['test']) }.not_to raise_error

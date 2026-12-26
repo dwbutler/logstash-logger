@@ -33,7 +33,7 @@ module LogStashLogger
         unless FORMATS.key?(@format)
           raise ArgumentError, "Unknown HTTP body format: #{@format.inspect} (expected one of #{FORMATS.keys.map(&:inspect).join(', ')})"
         end
-        @content_type = opts[:content_type] || FORMATS[@format]
+        @headers = {"Content-Type" => opts[:content_type] || FORMATS[@format]}.merge(opts[:headers] || {})
       end
 
       def connect
@@ -56,7 +56,7 @@ module LogStashLogger
 
       def post(messages)
         body = @format == :ndjson ? ndjson_body(messages) : json_array_body(messages)
-        Net::HTTP.post @url, body, {"Content-Type" => @content_type}
+        Net::HTTP.post @url, body, @headers
       end
 
       # The collector rejected the content of the batch. Send the records one
