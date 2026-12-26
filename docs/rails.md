@@ -134,7 +134,12 @@ config.logstash.host = 'localhost'
 
 # Optional, Redis will default to port 6379
 config.logstash.port = 6379
+
+# Optional, connects over TLS and verifies the server certificate
+config.logstash.ssl_enable = true
 ```
+
+See [TLS with Redis](ssl.md#tls-with-redis) for other options.
 
 ### Kafka
 

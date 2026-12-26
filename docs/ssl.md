@@ -1,5 +1,7 @@
 # SSL Configuration
 
+This page describes TLS for the TCP output. For Redis, see [TLS with Redis](#tls-with-redis).
+
 The TCP output can connect to Logstash over TLS. The server certificate is always
 verified, and so is the hostname, unless you opt out explicitly.
 
@@ -100,3 +102,38 @@ LogStashLogger.new \
   ssl_certificate: '/path/to/certificate.crt',
   verify_hostname: false
 ```
+
+## TLS with Redis
+
+`ssl_enable: true` also makes the Redis output connect over TLS. The server
+certificate and its hostname are verified against the system trust store:
+
+```ruby
+LogStashLogger.new(type: :redis, host: 'redis.example.com', port: 6380, ssl_enable: true)
+
+# The same in a URI
+LogStashLogger.new(uri: 'redis://redis.example.com:6380?ssl_enable=true')
+```
+
+The other options on this page, `ssl_certificate`, `ssl_context` and
+`verify_hostname`, are for the TCP output only. For Redis, use the client's own
+`ssl_params`, for example to trust a private CA:
+
+```ruby
+LogStashLogger.new(
+  type: :redis,
+  host: 'redis.example.com',
+  port: 6380,
+  ssl_enable: true,
+  ssl_params: { ca_file: '/path/to/ca.pem' }
+)
+```
+
+The client's `ssl` option wins over `ssl_enable` when both are set. A false
+`ssl_enable` (`false`, `nil`, or `false` in a URI) leaves the choice to the client,
+so it does not turn TLS off for a `rediss://` `url` or for `ssl: true`. Any other
+value in a URI enables TLS.
+
+With redis client 5 or later, `ssl_enable` uses the client's `ruby` driver, which is
+the only driver it supports. On JRuby it also requires jruby-openssl 0.19.0 or later,
+which is included in JRuby 10.1.

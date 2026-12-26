@@ -94,6 +94,9 @@ Options given at the top level, such as `sync`, `error_logger`, `buffer_max_item
 `ssl_enable`, apply to every output of a `multi_delegator`, `balancer` or `multi_logger`.
 For a `multi_logger` this includes `formatter` and `customize_event`.
 An option set on an output overrides the top-level value for that output.
+`ssl_enable` turns on TLS for TCP and Redis outputs. The other TLS options of the TCP
+output do not work with Redis, so set them on the TCP output rather than at the top
+level. See [TLS with Redis](ssl.md#tls-with-redis).
 
 ## Logging Messages
 
