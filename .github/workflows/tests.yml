@@ -26,6 +26,13 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       
+      # The path set by setup-ruby does not apply to gemfiles/, so appraisal would
+      # install every gem again. On JRuby that also downloads the jars of the rbs
+      # gem from Maven, which fails now and then.
+      - name: Use the cached gems for appraisal too
+        if: startsWith(matrix.ruby, 'jruby')
+        run: echo "BUNDLE_PATH=$GITHUB_WORKSPACE/vendor/bundle" >> "$GITHUB_ENV"
+      
       - name: Install system dependencies
         run: |
           sudo apt-get update
