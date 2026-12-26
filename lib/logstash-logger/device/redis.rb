@@ -66,6 +66,11 @@ module LogStashLogger
         @io && @io.quit
       end
 
+      # Leaves out the client's options, which can contain a password
+      def inspect
+        "#<#{self.class} list=#{@list.inspect}>"
+      end
+
       private
 
       def normalize_path(opts)

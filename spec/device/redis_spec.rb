@@ -122,6 +122,74 @@ describe LogStashLogger::Device::Redis do
       expect(Redis).to have_received(:new).with(client_options)
     end
 
+    context "with credentials in a URI" do
+      def client_options(uri, opts = {})
+        options = nil
+        allow(Redis).to receive(:new).and_wrap_original do |new_client, given|
+          options = given
+          new_client.call(given)
+        end
+        connect(opts.merge(uri: uri))
+        options
+      end
+
+      it "includes the user and password" do
+        expect(client_options("redis://user:made-up@localhost:6379/2"))
+          .to eq(host: 'localhost', port: 6379, db: 2, username: 'user', password: 'made-up')
+      end
+
+      it "decodes percent-encoded characters and keeps a plus sign" do
+        expect(client_options("redis://us%40er:a%40b%2Fc%25d%3Ae+f%2B@localhost"))
+          .to include(username: 'us@er', password: 'a@b/c%d:e+f+')
+      end
+
+      it "includes no username when the user is empty" do
+        expect(client_options("redis://:made-up@localhost:6379"))
+          .to eq(host: 'localhost', port: 6379, password: 'made-up')
+      end
+
+      it "includes no password when it is empty or missing" do
+        expect(client_options("redis://user:@localhost:6379")).to eq(host: 'localhost', port: 6379, username: 'user')
+        expect(client_options("redis://user@localhost:6379")).to eq(host: 'localhost', port: 6379, username: 'user')
+      end
+
+      it "wins over the username and password options, like the rest of the URI" do
+        expect(client_options("redis://user:made-up@localhost", username: 'other', password: 'other'))
+          .to include(username: 'user', password: 'made-up')
+      end
+
+      it "keeps the username and password options that the URI does not set" do
+        expect(client_options("redis://localhost", username: 'other', password: 'other'))
+          .to include(username: 'other', password: 'other')
+        expect(client_options("redis://:made-up@localhost", username: 'other', password: 'other'))
+          .to include(username: 'other', password: 'made-up')
+      end
+
+      it "lets the query win, as it does for the rest of the URI" do
+        expect(client_options("redis://user:made-up@localhost?username=other&password=an%40other"))
+          .to include(username: 'other', password: 'an@other')
+      end
+
+      %i[multi_delegator balancer].each do |type|
+        it "includes them for an output of a #{type}" do
+          device = LogStashLogger::Device.new(type: type, outputs: [{ uri: "redis://user:made-up@localhost:6379" }])
+          device.devices.first.connect
+          expect(Redis).to have_received(:new)
+            .with({ host: 'localhost', port: 6379, username: 'user', password: 'made-up' })
+        end
+      end
+
+      it "does not show the password when the device is inspected" do
+        device = LogStashLogger::Device.new(uri: "redis://user:made-up@localhost")
+        expect(device.inspect).to eq('#<LogStashLogger::Device::Redis list="logstash">')
+      end
+
+      it "does not show the password for an invalid option" do
+        expect { connect(uri: "redis://user:made-up@localhost?bogus=1", error_logger: logger) }
+          .to raise_error(ArgumentError) { |e| expect(e.full_message).not_to include('made-up') }
+      end
+    end
+
     context "with ssl_enable" do
       before { stub_const('JOpenSSL::VERSION', '0.19.0') }
 

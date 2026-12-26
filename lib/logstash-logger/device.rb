@@ -42,10 +42,27 @@ module LogStashLogger
     def self.parse_uri_config(opts)
       if (uri = opts[:uri])
         require 'uri'
-        parsed = ::URI.parse(uri)
-        {type: parsed.scheme, host: parsed.host, port: parsed.port, path: parsed.path}
+        parsed = parse_uri(uri)
+        options = {type: parsed.scheme, host: parsed.host, port: parsed.port, path: parsed.path}
           .merge(parse_uri_query(parsed.query))
+        options[:type] == 'redis' ? parse_uri_credentials(parsed).merge(options) : options
       end
+    end
+
+    # The original error repeats the URI, which can contain a password
+    def self.parse_uri(uri)
+      ::URI.parse(uri)
+    rescue ::URI::InvalidURIError
+      raise ::URI::InvalidURIError,
+        "uri is not a valid URI. Special characters in it must be percent-encoded.", cause: nil
+    end
+
+    # An empty user or password counts as not set: the client would send an
+    # empty user to the server instead of using the default one.
+    def self.parse_uri_credentials(parsed)
+      {username: parsed.user, password: parsed.password}
+        .reject { |_, value| value.nil? || value.empty? }
+        .transform_values { |value| ::URI.decode_uri_component(value) }
     end
 
     def self.parse_uri_query(query)
