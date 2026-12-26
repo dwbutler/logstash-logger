@@ -16,6 +16,9 @@ module LogStashLogger
 
       DEFAULT_FORMAT = :json_array
 
+      # The characters allowed in a header name (an RFC 9110 token)
+      HEADER_NAME = /\A[!#$%&'*+\-.^_`|~0-9A-Za-z]+\z/
+
       # Statuses that reject the content of the request. Sending the same
       # records again can never succeed, so the rejected records are found and
       # dropped. Every other error status is retried.
@@ -33,7 +36,7 @@ module LogStashLogger
         unless FORMATS.key?(@format)
           raise ArgumentError, "Unknown HTTP body format: #{@format.inspect} (expected one of #{FORMATS.keys.map(&:inspect).join(', ')})"
         end
-        @content_type = opts[:content_type] || FORMATS[@format]
+        @headers = build_headers(opts[:headers], opts[:content_type])
       end
 
       def connect
@@ -56,7 +59,27 @@ module LogStashLogger
 
       def post(messages)
         body = @format == :ndjson ? ndjson_body(messages) : json_array_body(messages)
-        Net::HTTP.post @url, body, {"Content-Type" => @content_type}
+        Net::HTTP.post @url, body, @headers
+      end
+
+      # Checked when the logger is created: a header that Net::HTTP refuses
+      # would otherwise fail every flush. Error messages leave out the value,
+      # which may be a credential.
+      def build_headers(custom, content_type)
+        headers = (custom || {}).to_h do |name, value|
+          name = name.to_s
+          raise ArgumentError, "Invalid HTTP header name: #{name.inspect}" unless HEADER_NAME.match?(name)
+          raise ArgumentError, "HTTP header #{name} has no value" if value.nil?
+          value = value.to_s.strip
+          raise ArgumentError, "HTTP header #{name} cannot contain a line break" if value.match?(/[\r\n]/)
+          [name, value]
+        end
+
+        # Header names are case-insensitive, so send a single Content-Type
+        custom_type = headers.keys.select { |name| name.casecmp?("Content-Type") }
+                             .map { |name| headers.delete(name) }.last
+        headers["Content-Type"] = content_type || custom_type || FORMATS[@format]
+        headers.freeze
       end
 
       # The collector rejected the content of the batch. Send the records one

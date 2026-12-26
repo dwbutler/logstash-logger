@@ -79,6 +79,63 @@ describe LogStashLogger::Device::HTTP do
     end
   end
 
+  describe "custom headers" do
+    let(:url) { 'http://localhost' }
+
+    def device(**opts)
+      LogStashLogger::Device.new({ type: :http, url: url, sync: true }.merge(opts))
+    end
+
+    def expect_headers(headers)
+      expect(Net::HTTP).to receive(:post)
+        .with(anything, anything, headers)
+        .and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
+    end
+
+    it "sends them along with the default Content-Type" do
+      expect_headers("Authorization" => "Bearer secret", "Content-Type" => "application/json")
+      device(headers: { "Authorization" => "Bearer secret" }).write_batch(["{}"])
+    end
+
+    it "converts names and values to strings" do
+      expect_headers("X-Tenant" => "42", "Content-Type" => "application/json")
+      device(headers: { "X-Tenant": 42 }).write_batch(["{}"])
+    end
+
+    it "lets a Content-Type header in any case replace the default" do
+      expect_headers("Content-Type" => "text/plain")
+      device(headers: { "content-type" => "text/plain" }).write_batch(["{}"])
+    end
+
+    it "prefers the content_type option over a Content-Type header" do
+      expect_headers("Content-Type" => "application/json")
+      device(headers: { "Content-Type" => "text/plain" }, content_type: "application/json").write_batch(["{}"])
+    end
+
+    it "sends them when records are retried one at a time" do
+      sent = []
+      allow(Net::HTTP).to receive(:post) do |_url, _body, headers|
+        sent << headers["Authorization"]
+        sent.size == 1 ? Net::HTTPBadRequest.new('1.1', '400', 'Bad Request') : Net::HTTPOK.new('1.1', '200', 'OK')
+      end
+      device(headers: { "Authorization" => "Bearer secret" }).write_batch(["1", "2"])
+      expect(sent).to eq(["Bearer secret"] * 3)
+    end
+
+    it "raises an error for a header without a value" do
+      expect { device(headers: { "X-Api-Key" => nil }) }.to raise_error(ArgumentError, /X-Api-Key has no value/)
+    end
+
+    it "raises an error for an invalid name" do
+      expect { device(headers: { "X-A\r\nX-B" => "1" }) }.to raise_error(ArgumentError, /Invalid HTTP header name/)
+    end
+
+    it "raises an error for a line break in a value, without revealing the value" do
+      expect { device(headers: { "Authorization" => "secret\r\nX-B: 1" }) }
+        .to raise_error(ArgumentError, "HTTP header Authorization cannot contain a line break")
+    end
+  end
+
   it "does not raise on a successful response" do
     allow(Net::HTTP).to receive(:post).and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
     expect { http_device.write_batch(['test']) }.not_to raise_error
