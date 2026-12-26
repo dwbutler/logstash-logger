@@ -112,6 +112,9 @@ module LogStashLogger
 
       private
 
+      # Overrides Connectable's. Called by forget_connection_after_fork the
+      # first time a forked process uses the connection.
+      #
       # The AWS SDK keeps one pool of HTTPS connections for the whole process,
       # so a forked process inherits the parent's. Empty it, so this process
       # opens its own connections instead of sharing the parent's TLS

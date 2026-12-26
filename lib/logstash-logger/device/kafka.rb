@@ -136,6 +136,9 @@ module LogStashLogger
         end
       end
 
+      # Overrides Connectable's. Called by forget_connection_after_fork the
+      # first time a forked process uses the connection.
+      #
       # The client and its producer hold the parent's broker connections, and
       # sharing them would mix the two processes' requests and responses. Drop
       # both without shutting them down, so this process builds its own.
