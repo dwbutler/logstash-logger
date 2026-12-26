@@ -4,6 +4,10 @@ module LogStashLogger
   module Device
     DEFAULT_TYPE = :udp
 
+    # A rediss:// URI is a Redis output with ssl_enable. No other option may
+    # change that, so these replace the ones from the query.
+    REDISS_OPTIONS = {type: 'redis', ssl_enable: true, ssl: nil, url: nil}.freeze
+
     autoload :Base, 'logstash-logger/device/base'
     autoload :Connectable, 'logstash-logger/device/connectable'
     autoload :Socket, 'logstash-logger/device/socket'
@@ -45,6 +49,7 @@ module LogStashLogger
         parsed = parse_uri(uri)
         options = {type: parsed.scheme, host: parsed.host, port: parsed.port, path: parsed.path}
           .merge(parse_uri_query(parsed.query))
+        options.merge!(REDISS_OPTIONS) if parsed.scheme == 'rediss'
         options[:type] == 'redis' ? parse_uri_credentials(parsed).merge(options) : options
       end
     end

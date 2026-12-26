@@ -306,6 +306,53 @@ describe LogStashLogger::Device::Redis do
       end
     end
 
+    context "with a rediss:// URI" do
+      before { stub_const('JOpenSSL::VERSION', '0.19.0') }
+
+      let(:tls_options) { { host: 'localhost', port: 6380, url: nil, ssl: true, driver: :ruby } }
+
+      it "enables TLS the way ssl_enable does" do
+        connect(uri: "rediss://user:made-up@localhost:6380/2?timeout=5")
+        expect(Redis).to have_received(:new)
+          .with(tls_options.merge(username: 'user', password: 'made-up', db: 2, timeout: 5.0))
+      end
+
+      %w[
+        ssl_enable=false ssl_enable=FALSE ssl_enable= ssl=false ssl= ssl=false&ssl_enable=false %20ssl%20=false
+        type=redis type=tcp url=redis://localhost:6379 url=unix:///tmp/redis.sock
+      ].each do |query|
+        it "keeps TLS on with #{query} in the query" do
+          connect(uri: "rediss://localhost:6380?#{query}")
+          expect(Redis).to have_received(:new).with(tls_options)
+        end
+      end
+
+      it "wins over the ssl, ssl_enable and url options, like the rest of the URI" do
+        connect(uri: "rediss://localhost:6380", ssl: false, ssl_enable: false, url: 'redis://localhost:6379')
+        expect(Redis).to have_received(:new).with(tls_options)
+      end
+
+      it "raises for a driver that ssl_enable does not support" do
+        expect { connect(uri: "rediss://localhost:6380?driver=other", error_logger: logger) }
+          .to raise_error(ArgumentError, "ssl_enable supports only the ruby driver of the Redis client, not other")
+      end
+
+      it "requires the same jruby-openssl version as ssl_enable" do
+        stub_const('RUBY_ENGINE', 'jruby')
+        stub_const('JOpenSSL::VERSION', '0.18.0')
+        expect { connect(uri: "rediss://localhost:6380") }.to raise_error(ArgumentError, /requires jruby-openssl/)
+      end
+    end
+
+    context "with ssl given as a String" do
+      { 'false' => false, 'FALSE' => false, 'true' => true, '' => true }.each do |value, ssl|
+        it "treats #{value.inspect} as #{ssl}, like ssl_enable" do
+          connect(uri: "redis://localhost:6379?ssl=#{value}")
+          expect(Redis).to have_received(:new).with({ host: 'localhost', port: 6379, ssl: ssl })
+        end
+      end
+    end
+
     context "with ssl_enable and a driver" do
       before { stub_const('JOpenSSL::VERSION', '0.19.0') }
 

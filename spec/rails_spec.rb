@@ -98,11 +98,26 @@ describe LogStashLogger do
           expect(::Redis).to have_received(:new).with(client_options)
         end
 
+        it "enables TLS for a rediss:// URI" do
+          stub_const('JOpenSSL::VERSION', '0.19.0')
+          app.config.logstash.uri = redis_uri.sub('redis:', 'rediss:')
+          setup_and_connect
+          expect(::Redis).to have_received(:new).with(client_options.merge(url: nil, ssl: true, driver: :ruby))
+        end
+
         %i[multi_delegator balancer multi_logger].each do |type|
           it "gives the client the URI's options inside a #{type}" do
             app.config.logstash = ActiveSupport::OrderedOptions.new.merge!(type: type, outputs: [{ type: :redis, uri: redis_uri }])
             setup_and_connect
             expect(::Redis).to have_received(:new).with(client_options)
+          end
+
+          it "enables TLS for a rediss:// URI inside a #{type}" do
+            stub_const('JOpenSSL::VERSION', '0.19.0')
+            outputs = [{ type: :redis, uri: redis_uri.sub('redis:', 'rediss:') }]
+            app.config.logstash = ActiveSupport::OrderedOptions.new.merge!(type: type, outputs: outputs)
+            setup_and_connect
+            expect(::Redis).to have_received(:new).with(client_options.merge(url: nil, ssl: true, driver: :ruby))
           end
         end
       end
