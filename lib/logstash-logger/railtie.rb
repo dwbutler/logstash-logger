@@ -7,9 +7,11 @@ module LogStashLogger
     logger_options = app.config.logstash
 
     sanitized_logger_options = if logger_options.is_a?(Array)
-                                 logger_options.map do |opts|
+                                 # One output per entry
+                                 outputs = logger_options.map do |opts|
                                    sanitize_logger_options(app, opts)
                                  end
+                                 {type: :multi_logger, outputs: outputs}
                                else
                                  sanitize_logger_options(app, logger_options)
                                end

@@ -157,6 +157,24 @@ config.logstash.outputs = [
 
 See [Redis URIs](usage.md#redis-uris) for the format, and [TLS with Redis](ssl.md#tls-with-redis) for other options.
 
+### HTTP
+
+```ruby
+# Required
+config.logstash.type = :http
+
+# Required
+config.logstash.url = 'https://logs.example.com/ingest'
+```
+
+Or use a URI:
+
+```ruby
+config.logstash.uri = 'https://logs.example.com/ingest?token=TOKEN&buffer_max_items=100'
+```
+
+See [HTTP URIs](usage.md#http-uris) for how the query is read, and [HTTP](outputs.md#http) for other options.
+
 ### Kafka
 
 Add the ruby-kafka gem to your Gemfile:
@@ -311,6 +329,17 @@ config.logstash.outputs = [
   }
 ]
 ```
+
+You can also set `config.logstash` to an Array, which makes a multi logger with one output per entry:
+
+```ruby
+config.logstash = [
+  { type: :file },
+  { uri: ENV['LOGSTASH_URI'] }
+]
+```
+
+Each entry takes the same options as `config.logstash`. As there, a file output without a `path` uses the Rails log path, and `config.autoflush_log` replaces `sync`. No logger is set up for an empty Array.
 
 ## Logging HTTP request data
 

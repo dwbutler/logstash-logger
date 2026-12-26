@@ -51,6 +51,15 @@ describe LogStashLogger::Device do
       end
     end
 
+    context "when uri is an HTTP URI" do
+      it "turns it into the url of the HTTP output" do
+        %w[http https].each do |scheme|
+          options = described_class.parse_uri_config(uri: "#{scheme}://localhost:8080/path?token=a&buffer_max_items=75")
+          expect(options).to eq(type: 'http', url: URI("#{scheme}://localhost:8080/path?token=a"), buffer_max_items: '75')
+        end
+      end
+    end
+
     context "when uri is invalid" do
       let(:uri_config) { invalid_uri_config }
       specify { expect { parse_uri_config }.to raise_error(URI::InvalidURIError) }

@@ -143,6 +143,8 @@ file:///path/to/file
 redis://localhost:6379
 rediss://localhost:6379
 kafka://localhost:9092
+http://localhost:8080/path
+https://localhost:8080/path
 stdout:/
 stderr:/
 ```
@@ -171,6 +173,22 @@ Percent-encode special characters in the user and password, for example `%40` fo
 `rediss://` connects over TLS, and nothing in the query turns that off. See [TLS with Redis](ssl.md#tls-with-redis).
 
 Options of the Redis client can be set in the query. The timeouts, such as `timeout` and `connect_timeout`, are numbers of seconds, and `reconnect_attempts` and `db` are whole numbers. An `ArgumentError` is raised if one of them is not a number.
+
+### HTTP URIs
+
+An `http://` or `https://` URI selects the [HTTP output](outputs.md#http), and `https://` connects over TLS:
+
+```
+https://logs.example.com/ingest?token=TOKEN&format=ndjson&buffer_max_items=100
+```
+
+These options can be set in the query, and are not sent to the collector: `format`, `content_type`, `sync`, `buffer_max_items`, `buffer_max_interval`, `buffer_flush_at_exit`, `drop_messages_on_flush_error`, `drop_messages_on_full_buffer`, `final_flush_timeout` and `max_record_bytes`. A value in a query is text, so any value turns on `sync`, `buffer_flush_at_exit` and the `drop_messages_on_` options, even `false`. Set those next to `uri` to turn them off.
+
+Every other parameter stays in the URL exactly as written, such as `token` above. That includes the names of other options, such as `type`, `host`, `url` or `ssl_enable`, so nothing in the query can change where records are sent or turn off TLS. If your collector has a parameter with the same name as one of the options above, such as `format`, use `type: :http` with `url` instead, which sends the whole query to the collector.
+
+A user and password in the URI are not sent, and neither are those in `url`. To log in to the collector, use the [`headers` option](outputs.md#http).
+
+When both `uri` and `url` are given, records are sent to the `uri`.
 
 ## What type of logger should I use?
 
