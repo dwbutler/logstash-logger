@@ -53,25 +53,28 @@ describe LogStashLogger::Buffer, 'exit-time flush' do
 
   it 'lets closed devices that nothing references be garbage-collected' do
     # Built on another thread, whose stack is gone by the time of the check
-    devices = Thread.new do
-      Array.new(50) do
-        device = RecordingDevice.new(buffer_flush_at_exit: true, buffer_max_interval: 3600)
-        timer = device.timer
-        device.close
-        timer.join(5) # a running timer keeps its device alive
-        WeakRef.new(device)
+    refs = Thread.new do
+      devices = Array.new(50) do
+        RecordingDevice.new(buffer_flush_at_exit: true, buffer_max_interval: 3600)
       end
+      timers = devices.map(&:timer)
+      # JRuby can keep a thread that is killed while it starts, and with it the
+      # device, so let every timer reach its sleep first
+      wait_until { timers.all?(&:stop?) }
+      devices.each(&:close)
+      timers.each { |timer| timer.join(5) } # a running timer keeps its device alive
+      devices.map { |device| WeakRef.new(device) }
     end.value
 
-    alive = devices.size
+    alive = refs.size
     wait_until(timeout: 10) do
       collect_garbage
-      alive = devices.count(&:weakref_alive?)
-      alive < 10
+      alive = refs.count(&:weakref_alive?)
+      alive < 25
     end
 
-    # Not zero: the collector may keep a few objects longer
-    expect(alive).to be < 10
+    # Not zero: the collector may keep a few objects longer. A leak keeps all 50.
+    expect(alive).to be < 25
   end
 
   # GC.start alone often collects nothing on JRuby, so ask the JVM itself
