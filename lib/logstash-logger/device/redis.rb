@@ -5,6 +5,14 @@ module LogStashLogger
     class Redis < Connectable
       DEFAULT_LIST = 'logstash'
 
+      # Options of this library that are still in opts once Connectable has
+      # read them, and that every output accepts or ignores
+      LOGGER_OPTIONS = %i[
+        sync error_logger
+        buffer_max_items buffer_max_interval buffer_logger
+        formatter customize_event logger_class
+      ].freeze
+
       attr_accessor :list
 
       def initialize(opts)
@@ -65,11 +73,11 @@ module LogStashLogger
         end
       end
 
+      # Redis client 5 and later raises an ArgumentError for a keyword it does
+      # not know, so remove the options that belong to this library. Anything
+      # else is left for the client to check.
       def delete_unknown_keywords(opts)
-        # due to restrictions in redis client version >= 5
-        # Continous error is being logged for unknown keywords, at present there is only one i.e. :sync
-        # to prevent that adding following line :)
-        opts.delete(:sync)
+        LOGGER_OPTIONS.each { |option| opts.delete(option) }
       end
     end
   end
