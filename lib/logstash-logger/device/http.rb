@@ -50,6 +50,9 @@ module LogStashLogger
         return if resp.is_a?(Net::HTTPSuccess)
         raise upload_error(resp) unless content_rejected?(resp)
         deliver_one_at_a_time(messages, resp)
+      rescue => e
+        log_error(e)
+        raise
       end
 
       private
@@ -86,7 +89,7 @@ module LogStashLogger
       end
 
       def upload_error(resp)
-        RuntimeError.new("HTTP log upload failed: #{resp.code} #{resp.message}").tap { |e| log_error(e) }
+        RuntimeError.new("HTTP log upload failed: #{resp.code} #{resp.message}")
       end
 
       # Logstash HTTP input expects a JSON array instead of lines of JSON
