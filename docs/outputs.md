@@ -73,4 +73,4 @@ LogStashLogger.new \
   headers: { 'Authorization' => "Bearer #{ENV.fetch('LOG_TOKEN')}" }
 ```
 
-The headers are read once, when the logger is created. An invalid header name, a `nil` value or a value containing a line break raises an `ArgumentError`. A `Content-Type` set in `headers` replaces the default for the format, but the `content_type` option takes precedence over it.
+Header values must be strings. A `Content-Type` set in `headers` overrides the default and the `content_type` option.
