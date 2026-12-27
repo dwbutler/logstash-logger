@@ -1,7 +1,9 @@
 module LogStashLogger
   class << self
-    def configure(&block)
-      @configuration = Configuration.new(&block) if block_given? || @configuration.nil?
+    # Every block changes the same configuration, so settings add up.
+    def configure
+      @configuration ||= Configuration.new
+      yield @configuration if block_given?
       @configuration
     end
 

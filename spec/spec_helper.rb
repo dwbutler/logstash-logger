@@ -17,9 +17,8 @@ RSpec.configure do |config|
   end
 
   config.before(:each) do
-    LogStashLogger.configure do
-
-    end
+    # Every example starts with the default configuration
+    LogStashLogger.instance_variable_set(:@configuration, nil)
   end
 
   config.expect_with :rspec do |c|
