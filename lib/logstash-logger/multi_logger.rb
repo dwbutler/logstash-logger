@@ -79,6 +79,37 @@ module LogStashLogger
     end
     private :tag_loggers
 
+    # Without force, passes flush on as method_missing would. With force: true,
+    # an error from one logger is reported and does not stop the others, and a
+    # logger that is not from this library gets a plain flush.
+    def flush(force: false)
+      @loggers.each do |logger|
+        next unless logger.respond_to?(:flush)
+        force ? force_flush(logger) : logger.flush
+      end
+    end
+
+    def force_flush(logger)
+      case logger
+      when LogStashLogger, MultiLogger then logger.flush(force: true)
+      else logger.flush
+      end
+    rescue => e
+      report_flush_error(logger, e)
+    end
+    private :force_flush
+
+    # An error_logger that raises must not stop the other loggers either
+    def report_flush_error(logger, e)
+      message = "[#{self.class}] #{logger.class} - #{e.class} - #{e.message}"
+      device = logger.device if logger.respond_to?(:device)
+      error_logger = device.respond_to?(:error_logger) ? device.error_logger : LogStashLogger.configuration.default_error_logger
+      error_logger.error(message)
+    rescue => logger_error
+      Kernel.warn("#{message} (error_logger failed: #{logger_error.class})") rescue nil
+    end
+    private :report_flush_error
+
     # Any method not defined on standard Logger class, just send it on to anyone who will listen
     def method_missing(name, *args, &block)
       @loggers.each do |logger|

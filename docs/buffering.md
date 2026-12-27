@@ -17,9 +17,9 @@ You can configure buffering behavior by passing the following options to LogStas
 * `:drop_messages_on_full_buffer` - Drop messages when the buffer is full. Defaults to true.
 * `:sync` - Flush buffer every time a message is received (blocking). Defaults to false, except for file outputs; see [Sync Mode](#sync-mode).
 * `:buffer_flush_at_exit` - Flush messages when exiting the program. Defaults to true.
-* `:final_flush_timeout` - How long, in seconds, the flush at exit or `close` waits for a flush
-  that is already running, for example one stuck on an unresponsive collector. Defaults to 10;
-  `nil` waits forever. When it gives up, the records still in the buffer are not sent.
+* `:final_flush_timeout` - How long, in seconds, the flush at exit, `close` or
+  `flush(force: true)` waits for a flush that is already running, for example one stuck on an
+  unresponsive collector. Defaults to 10; `nil` waits forever. When it gives up, the records still in the buffer are not sent.
   The limit also applies to a flush that is slow but still working, so at exit the records it
   has not sent by then are lost; a higher value or `nil` avoids that.
 * `:buffer_logger` - Logger to write buffer debug/error messages to. Defaults to none.
@@ -86,6 +86,30 @@ The UDP output replaces a record that does not fit in one datagram with a small 
 that says so and gives its size, so the collector still sees it. See
 [Errno::EMSGSIZE](troubleshooting.md#errnoemsgsize---message-too-long).
 
+## Flushing a logger
+
+On a buffered output, `logger.flush` sends the buffered records only when a batch is
+due: when the buffer holds `buffer_max_items` records, or `buffer_max_interval` seconds
+have passed since the last successful flush. Otherwise, or while another flush is
+running, it sends nothing. It returns `true` either way.
+
+This is because Rails calls `flush` on its logger after every request. Sending each
+time would make every request's thread wait for the log collector.
+
+To send everything now, call `logger.flush(force: true)`. It works on every output, and
+the logger stays open. If another flush is running, it first waits for that one, up to
+`final_flush_timeout` seconds for each output.
+
+If the records cannot be sent, the error goes to the error logger, and the records stay
+in the buffer for the next flush, unless `drop_messages_on_flush_error` is set. The call
+still returns `true`.
+
+`ActiveSupport::BroadcastLogger` passes `force: true` to all of its loggers that have a
+`flush` method. One that does not know the option, such as an
+`ActiveSupport::TaggedLogging` logger around a plain Ruby logger, raises an
+`ArgumentError`. In that case, call `flush(force: true)` on the LogStashLogger logger
+itself.
+
 ## Closing a logger
 
 `logger.close` flushes the buffer one last time, stops the background flush
@@ -93,6 +117,13 @@ thread and closes the connection. A closed logger can still be used: the next lo
 call reconnects and starts the flush thread again. Records the final flush could
 not send stay in the buffer and are sent with the next flush; they are not
 retried while the logger is closed.
+
+The final flush waits up to `final_flush_timeout` seconds for a flush that is already
+running.
+
+On outputs that are not buffered, `close` closes the file of a `file` output, and the
+next log call reopens it. It does nothing to `stdout` and `stderr`. An `io` output
+closes the IO object you passed in, and records logged after that are lost.
 
 ## Forking
 
@@ -102,8 +133,10 @@ sends them, including from its exit-time flush.
 If the original process ends without running its exit hooks, as it does with
 `Process.daemon` or `exit!`, those records are lost. Call `logger.close` just
 before forking to send them; the new process can keep using the logger.
-`logger.flush` is not enough, because it sends nothing until the buffer is full
-or `buffer_max_interval` has passed.
+`logger.flush` is not enough; see [Flushing a logger](#flushing-a-logger).
+`logger.flush(force: true)` sends the records, but over TLS the last ones can be
+lost, because the connection is not ended properly. Use it for an `io` output,
+where `close` would close the IO object you passed in.
 ```ruby
 logger.close
 Process.daemon
