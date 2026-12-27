@@ -90,6 +90,8 @@ LogStashLogger.configure do |config|
 end
 ```
 
+The limit is the size of the message in UTF-8 bytes. A character that would only partly fit is left out.
+
 Other fields are never truncated. A logged Hash can carry fields of any size,
 and a logged String that starts with `{` is parsed as JSON into fields, so text
 that your application logs as is (such as a request body) can put a large value
