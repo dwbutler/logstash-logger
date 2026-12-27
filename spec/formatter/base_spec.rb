@@ -363,6 +363,31 @@ describe LogStashLogger::Formatter::Base do
         end
       end
 
+      context "message has multi-byte characters" do
+        def truncate(text, limit)
+          LogStashLogger.configure { |config| config.max_message_size = limit }
+          subject.call(severity, time, progname, { 'message' => text })['message']
+        end
+
+        it "counts the bytes a message in another encoding takes in the JSON record" do
+          expect(truncate("\u00E9\u00E9\u00E9".encode('ISO-8859-1'), 5)).to eq("\u00E9\u00E9")
+          expect(truncate("\u65E5\u672C\u8A9E".encode('Shift_JIS'), 8)).to eq("\u65E5\u672C")
+          expect(truncate("\u65E5\u672C\u8A9E".encode('UTF-16LE'), 8)).to eq("\u65E5\u672C")
+        end
+
+        it "does not split a character of binary text" do
+          expect(truncate("\u65E5\u672C\u8A9E".b, 8)).to eq("\u65E5\u672C".b)
+        end
+
+        it "leaves invalid bytes that were logged to the formatter" do
+          expect(truncate("a\xFFb\u65E5", 5)).to eq("a\xFFb")
+          expect(truncate("ab\xE6\x97", 4)).to eq("ab\xE6\x97")
+          expect(truncate("ab\xE6\x97cd", 4)).to eq("ab\xE6\x97")
+          expect(truncate("ab\xE6\x97cd", 3)).to eq("ab\xE6")
+          expect(truncate("ab\x97\x97\x97\x97\x97", 5)).to eq("ab\x97\x97\x97")
+        end
+      end
+
       context "message field is not a String" do
         let(:message) { { 'message' => 12345 } }
 

@@ -47,6 +47,17 @@ describe LogStashLogger::Formatter, 'delivery' do
         expect(output(formatter: type, customize_event: :cancel.to_proc) { |logger| logger.info('hello') }).to eq('')
       end
 
+      it 'cuts a message at max_message_size without splitting a character' do
+        text = "a\u00E9\u65E5\u{1F600}" # characters of 1, 2, 3 and 4 bytes
+        messages = (0..text.bytesize + 1).map do |limit|
+          LogStashLogger.configure { |config| config.max_message_size = limit }
+          parse.call(output(formatter: type) { |logger| logger.info(text) })['message']
+        end
+
+        expect(messages).to eq([0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4].map { |size| text[0, size] })
+        expect(error_log.string).to eq('')
+      end
+
       next unless own_line.include?(type)
 
       it 'writes each record on its own line' do
