@@ -33,7 +33,7 @@ This release is about not losing logs and not blocking the application: a slow o
 - `LogStashLogger::Device.parse_uri_config` returns `buffer_max_items` as a String, like every other query option, and includes `username` and `password` for a Redis URI. `Device.cast_uri_value` is removed. [#218](https://github.com/dwbutler/logstash-logger/pull/218) [#222](https://github.com/dwbutler/logstash-logger/pull/222)
 
 ### Features
-- `logger.flush(force: true)` sends all buffered records now and keeps the logger open. Plain `logger.flush` is unchanged: it sends only when a batch is due. See [Flushing a logger](docs/buffering.md#flushing-a-logger). [#224](https://github.com/dwbutler/logstash-logger/pull/224)
+- `logger.flush(force: true)` sends all buffered records now and keeps the logger open. Plain `logger.flush` still sends only when a batch is due. See [Flushing a logger](docs/buffering.md#flushing-a-logger). [#224](https://github.com/dwbutler/logstash-logger/pull/224)
 - `headers` option for the HTTP device, to send custom headers such as `Authorization`. [#213](https://github.com/dwbutler/logstash-logger/pull/213) Thanks to [collimarco](https://github.com/collimarco).
 - `http://` and `https://` URIs select the HTTP output, and `rediss://` URIs select the Redis output over TLS. See [URI Configuration](docs/usage.md#uri-configuration). [#222](https://github.com/dwbutler/logstash-logger/pull/222) [#225](https://github.com/dwbutler/logstash-logger/pull/225)
 - In Rails, `config.logstash` can be an Array, which makes a `multi_logger` with one output per entry. [#225](https://github.com/dwbutler/logstash-logger/pull/225)
@@ -44,6 +44,7 @@ This release is about not losing logs and not blocking the application: a slow o
 
 ### Bug Fixes
 - Records sent over TLS 1.3 just before an exit or `close` are no longer lost if the collector has not read them yet. The same goes for plain TCP if the collector sends something back. [#230](https://github.com/dwbutler/logstash-logger/pull/230)
+- When the collector does not answer, log calls and `logger.flush`, which Rails calls after every request, no longer wait for it each time. After a failed attempt that took 0.25 seconds or more, such as a timeout, they do not try again for `buffer_max_interval` seconds, and the records stay in the buffer. Quick failures, such as a refused connection, are retried at once as before. `flush(force: true)`, `close`, the flush at exit and the background thread always try. See [Slow or unresponsive collectors](docs/buffering.md#slow-or-unresponsive-collectors). [#231](https://github.com/dwbutler/logstash-logger/pull/231)
 - A full buffer is reported once, followed by the number of records dropped, instead of on every log call. [#194](https://github.com/dwbutler/logstash-logger/pull/194)
 - Resetting the buffer during a flush no longer breaks its count of queued records. [#191](https://github.com/dwbutler/logstash-logger/pull/191)
 - Closed loggers no longer leak a thread, and loggers no longer in use can be garbage-collected. [#196](https://github.com/dwbutler/logstash-logger/pull/196) [#197](https://github.com/dwbutler/logstash-logger/pull/197)
