@@ -75,7 +75,7 @@ module LogStashLogger
     end
 
     def add_with_thread_safety(severity, message = nil, progname = nil, &block)
-      if (defined?(@logdev) && @logdev.nil?) || (severity || UNKNOWN) < level
+      if (defined?(@logdev) && @logdev.nil?) || (severity || ::Logger::UNKNOWN) < level
         true
       else
         add_without_thread_safety(severity, message, progname, &block)

@@ -72,6 +72,23 @@ describe LogStashLogger do
     end
   end
 
+  describe "#add without a severity" do
+    let(:io) { StringIO.new }
+    let(:io_logger) { LogStashLogger.new(type: :io, io: io) }
+    let(:multi_logger) { LogStashLogger.new(type: :multi_logger, outputs: [{ type: :io, io: io }]) }
+
+    it "logs with severity UNKNOWN, as Ruby's Logger does" do
+      [io_logger, multi_logger].each do |logger|
+        logger.level = ::Logger::FATAL
+        logger.add(nil, "message")
+        logger.log(nil, "message")
+      end
+
+      events = io.string.lines.map { |line| JSON.parse(line).slice("message", "severity") }
+      expect(events).to eq([{ "message" => "message", "severity" => "ANY" }] * 4)
+    end
+  end
+
   describe "#local_level=" do
     it "accepts an Integer, a Symbol or nil" do
       logger.local_level = ::Logger::WARN
