@@ -16,8 +16,12 @@ module LogStashLogger
         attr_reader :device
       end
 
-      def flush
-        !!(@device.flush if @device.respond_to?(:flush))
+      # Rails calls this without arguments after every request, so on a
+      # buffered output it sends only when a batch is due. force: true sends
+      # everything now.
+      def flush(force: false)
+        return false unless @device.respond_to?(:flush)
+        !!(force ? @device.flush(force: true) : @device.flush)
       end
 
       def reset

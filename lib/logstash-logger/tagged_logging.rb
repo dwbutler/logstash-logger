@@ -5,7 +5,7 @@ module LogStashLogger
       formatter.tagged(*tags) { yield self }
     end
 
-    def flush
+    def flush(**options)
       formatter.clear_tags!
       super if defined?(super)
     end
