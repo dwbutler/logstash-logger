@@ -262,11 +262,13 @@ module LogStashLogger
       !@buffer_config[:drop_messages_on_full_buffer]
     end
 
-    # One round of waiting for room in a full buffer.
+    # One round of waiting for room in a full buffer. While the output is
+    # failing, only the flush timer tries it: a connect that stalls here would
+    # keep the caller from noticing that another output has room.
     def buffer_wait_for_room
       report_full_buffer
       sleep 0.1
-      make_room
+      make_room unless @failing
     end
 
     # Put items back into the pending queue for the next flush, without

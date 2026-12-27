@@ -410,6 +410,58 @@ describe LogStashLogger::Device::Balancer, 'with an output that is down' do
             device.write('held again')
           end
         end
+
+        it 'does not try a failing output itself while it waits' do
+          # The last failure is long ago, so a log call may flush again
+          down.state[:last_flush_error] -= 7200
+          events = Queue.new
+          gate = Queue.new
+          allow(down).to receive(:connect) { events << :connecting; gate.pop; raise Errno::ETIMEDOUT }
+          allow(down).to receive(:buffer_wait_for_room).and_wrap_original do |original|
+            original.call
+            events << :waited
+          end
+          choose(down)
+          writer = Thread.new { balancer.write('waited') }
+          expect(events.pop).to eq(:waited)
+
+          live.fail_connect = false
+          live.buffer_flush(force: true)
+          expect(writer.join(5)).to eq(writer)
+          expect(live.lines).to include('waited')
+        ensure
+          writer.kill.join
+        end
+
+        it 'flushes a full output that is not failing' do
+          [down, live].each do |device|
+            device.fail_connect = false
+            device.reset
+            device.offer('unsent') # saves the record without sending it
+          end
+          choose(down)
+          balancer.write('waited')
+
+          expect(down.lines).to eq(%w[unsent waited])
+        end
+
+        context 'with a short buffer_max_interval' do
+          let(:options) { { buffer_max_interval: 0.1, buffer_max_items: 1, drop_messages_on_full_buffer: false } }
+
+          it 'starts dead timers again, and ends when one output recovers' do
+            [down, live].each { |device| device.timer.kill.join }
+            writer = Thread.new { balancer.write('waited') }
+            wait_until { [down, live].all? { |device| device.timer.alive? } }
+            expect([down, live].map(&:timer)).to all(be_alive)
+            expect(writer.join(0.3)).to be_nil
+
+            live.fail_connect = false
+            expect(writer.join(5)).to eq(writer)
+            wait_until { live.lines.include?('waited') }
+            expect(live.lines).to include('waited')
+            expect(down).to be_buffer_failing
+          end
+        end
       end
     end
 
