@@ -31,6 +31,7 @@ module LogStashLogger
       end
 
       def call(severity, time, progname, message)
+        severity = severity_label(severity)
         event = build_event(message, severity, time)
         frame_event(event, progname) unless event.cancelled?
       rescue StandardError => e
@@ -39,6 +40,13 @@ module LogStashLogger
       end
 
       private
+
+      # Ruby's Logger passes the name of the level, but Syslog::Logger passes
+      # its number. Every output gets the names Ruby's Logger uses.
+      def severity_label(severity)
+        return severity unless severity.is_a?(Integer)
+        ::Logger::SEV_LABEL[severity] || 'ANY'.freeze
+      end
 
       # Wraps a built event in this formatter's record framing. Formatters that
       # add a header or trailer override this; the fallback below goes through
