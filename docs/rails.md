@@ -228,7 +228,7 @@ config.logstash.type = :kinesis
 # Optional, will default to the 'logstash' stream
 config.logstash.stream = 'my-stream-name'
 
-# Optional, will default to 'us-east-1'
+# Optional, will default to AWS default region config chain
 config.logstash.aws_region = 'us-west-2'
 
 # Optional, will default to the AWS_ACCESS_KEY_ID environment variable
