@@ -101,6 +101,12 @@ describe LogStashLogger do
           logger.device.respond_to?(:devices) ? logger.device.devices : [logger.device]
         end
 
+        let(:tls_options) do
+          client_options.merge(
+            url: nil, ssl: true, ssl_params: { verify_mode: OpenSSL::SSL::VERIFY_PEER }, driver: :ruby
+          )
+        end
+
         it "gives the client the URI's options" do
           setup_and_connect
           expect(::Redis).to have_received(:new).with(client_options)
@@ -116,7 +122,7 @@ describe LogStashLogger do
           stub_const('JOpenSSL::VERSION', '0.19.0')
           app.config.logstash.uri = redis_uri.sub('redis:', 'rediss:')
           setup_and_connect
-          expect(::Redis).to have_received(:new).with(client_options.merge(url: nil, ssl: true, driver: :ruby))
+          expect(::Redis).to have_received(:new).with(tls_options)
         end
 
         %i[multi_delegator balancer multi_logger].each do |type|
@@ -131,7 +137,7 @@ describe LogStashLogger do
             outputs = [{ type: :redis, uri: redis_uri.sub('redis:', 'rediss:') }]
             app.config.logstash = ActiveSupport::OrderedOptions.new.merge!(type: type, outputs: outputs)
             setup_and_connect
-            expect(::Redis).to have_received(:new).with(client_options.merge(url: nil, ssl: true, driver: :ruby))
+            expect(::Redis).to have_received(:new).with(tls_options)
           end
         end
       end

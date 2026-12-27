@@ -1,3 +1,4 @@
+require 'openssl'
 require 'redis'
 
 module LogStashLogger
@@ -121,9 +122,16 @@ module LogStashLogger
 
       # The client's own option is ssl, which wins when both are set. A false
       # ssl_enable is only removed, so that a rediss:// url still uses TLS.
+      # In a URI, ssl is a String, and a true one means the same as ssl_enable.
       def translate_ssl_enable(opts)
-        opts[:ssl] = parse_boolean(opts[:ssl]) if opts[:ssl].is_a?(String)
-        return unless parse_boolean(opts.delete(:ssl_enable))
+        ssl_enable = parse_boolean(opts.delete(:ssl_enable))
+        if opts[:ssl].is_a?(String)
+          ssl_enable = parse_boolean(opts[:ssl])
+          opts[:ssl] = ssl_enable ? nil : false
+        end
+        return if !ssl_enable || opts[:ssl] == false
+
+        opts[:ssl_params] = { verify_mode: OpenSSL::SSL::VERIFY_PEER }.merge(opts[:ssl_params] || {})
         return unless opts[:ssl].nil?
         opts[:ssl] = true
         @ssl_enabled = true

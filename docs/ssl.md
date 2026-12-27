@@ -136,8 +136,8 @@ The client's `ssl` option wins over `ssl_enable` when both are set. A false
 `ssl_enable` (`false`, `nil`, or `false` in a URI) leaves the choice to the client,
 so it does not turn TLS off for a `rediss://` `url` or for `ssl: true`. Any other
 value in a URI enables TLS. The same goes for `ssl` in a URI: `false` is false, and
-any other value enables TLS.
+any other value means the same as `ssl_enable=true`.
 
-With redis client 5 or later, `ssl_enable` and `rediss://` URIs use the client's `ruby` driver, which is
+With redis client 5 or later, `ssl_enable`, `rediss://` URIs and `ssl=true` in a URI use the client's `ruby` driver, which is
 the only driver they support. On JRuby they also require jruby-openssl 0.19.0 or later,
 which is included in JRuby 10.1.
