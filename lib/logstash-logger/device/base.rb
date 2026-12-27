@@ -45,6 +45,11 @@ module LogStashLogger
         close
       end
 
+      # Called by Logger#reopen. Only outputs with a file have something to open
+      # again. Unlike reset, it must not drop buffered records.
+      def reopen
+      end
+
       def close(_opts = {})
         close!
       rescue => e

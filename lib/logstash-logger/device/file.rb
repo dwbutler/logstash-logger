@@ -45,6 +45,10 @@ module LogStashLogger
         log_error(e)
       end
 
+      def reopen
+        reset
+      end
+
       # LogDevice has no flush, so this flushes the file it writes to. The lock
       # keeps another thread from rotating the file meanwhile. A rotation that
       # failed leaves the file closed, with nothing to flush.

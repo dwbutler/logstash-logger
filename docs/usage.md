@@ -211,7 +211,7 @@ disadvantages of each type:
   This is okay for many applications.
 * TCP verifies that every message has been received via two-way communication. It also supports SSL for secure transmission
   of log messages over a network. This could slow your app down to a crawl if the TCP listener is under heavy load.
-* A file is simple to use, but you will have to worry about log rotation and running out of disk space.
+* A file is simple to use, but you will have to worry about log rotation and running out of disk space. If a tool such as logrotate moves the file, call `logger.reopen` afterwards. It works for the files of a multi delegator, balancer or multi logger too, and does nothing to other outputs. As with Ruby's own Logger, call it outside of the signal handler itself, for example in a thread that the handler starts.
 * Writing to a Unix socket is faster than writing to a TCP or UDP port, but only works locally.
 * Writing to Redis is good for distributed setups that generate tons of logs. However, you will have another moving part and
   have to worry about Redis running out of memory.
