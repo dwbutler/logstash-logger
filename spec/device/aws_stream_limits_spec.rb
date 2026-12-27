@@ -1,5 +1,6 @@
 require 'logstash-logger'
 require 'logger'
+require_relative '../support/aws_endpoint'
 
 # Stub AWS clients that record every request and can be told to fail.
 class FakeKinesisClient
@@ -216,5 +217,62 @@ describe LogStashLogger::Device::Kinesis, 'when records are throttled' do
       wait_until { client.delivered.size == 3 }
       expect(client.delivered).to match_array(records.first(3))
     end
+  end
+end
+
+describe 'AWS outputs with max_record_bytes' do
+  let(:endpoint) { AWSEndpoint.new }
+  let(:error_log) { StringIO.new }
+
+  after { endpoint.close }
+
+  # The real AWS client, sending to the local endpoint
+  def device(type, **opts)
+    LogStashLogger::Device.new({ type: type, aws_region: 'us-east-1', aws_access_key_id: 'FAKE',
+                                 aws_secret_access_key: 'FAKE', sync: false, buffer_max_interval: 3600,
+                                 buffer_flush_at_exit: false, error_logger: ::Logger.new(error_log) }.merge(opts))
+  end
+
+  def delivered(device, *records)
+    records.each { |record| device.write(record) }
+    device.flush(force: true)
+    endpoint.records.map(&:bytesize)
+  end
+
+  around do |example|
+    config = Aws.config
+    Aws.config = config.merge(endpoint: endpoint.url)
+    example.run
+  ensure
+    Aws.config = config
+  end
+
+  # The partition key of a Kinesis record, a UUID, counts towards the limit of the service
+  { kinesis: ['Aws::Kinesis::Client', 1_048_576, 36], firehose: ['Aws::Firehose::Client', 1_024_000, 0] }.each do |type, (client, limit, key)|
+    describe type do
+      it 'drops a record over max_record_bytes and names that limit' do
+        expect(delivered(device(type, max_record_bytes: 1000), 'x' * 1000, 'x' * 1001)).to eq([1000])
+        expect(error_log.string).to include('dropping a record of 1001 bytes: over max_record_bytes (1000)')
+      end
+
+      it 'names the limit of the service for a record over that one' do
+        expect(delivered(device(type), 'x' * (limit - key), 'x' * (limit + 1))).to eq([limit - key])
+        expect(error_log.string).to include("dropping a record of #{limit + 1 + key} bytes: over the #{limit}-byte limit of #{client}")
+        expect(error_log.string).not_to include('max_record_bytes')
+      end
+
+      it 'applies the limit of the service below a higher max_record_bytes too' do
+        dev = device(type, max_record_bytes: 2_000_000)
+        expect(delivered(dev, 'small', 'x' * 1_500_000, 'x' * 2_000_001)).to eq([5])
+        expect(error_log.string).to include("over the #{limit}-byte limit of #{client}")
+        expect(error_log.string).to include('dropping a record of 2000001 bytes: over max_record_bytes (2000000)')
+      end
+    end
+  end
+
+  it 'applies next to aws_max_record_bytes' do
+    dev = device(:kinesis, max_record_bytes: 1000, aws_max_record_bytes: 10_485_760)
+    expect(delivered(dev, 'small', 'x' * 1001)).to eq([5])
+    expect(error_log.string).to include('over max_record_bytes (1000)')
   end
 end
