@@ -30,16 +30,22 @@ module E2E
   #   received  the records so far
   #   close     cleans up
 
-  # Below the range the system picks from for outgoing connections (32768 and
-  # up on Linux, 49152 on macOS), so nothing takes the port while a collector is
-  # down, and a client cannot connect to itself.
+  # Listeners that reserve ports, see free_port. Open until this process ends.
+  CLAIMS = []
+
+  # An even port below the range the system picks from for outgoing connections
+  # (32768 and up on Linux, 49152 on macOS), so nothing takes it while a
+  # collector is down, and a client cannot connect to itself. The odd port after
+  # it stays taken, which keeps another run of these tests away as well.
   def self.free_port
     loop do
-      port = rand(20_000..32_000)
+      port = rand(10_000..16_000) * 2
+      claim = TCPServer.new('127.0.0.1', port + 1)
       TCPServer.new('127.0.0.1', port).close
+      CLAIMS << claim
       return port
     rescue Errno::EADDRINUSE
-      next
+      claim&.close
     end
   end
 
