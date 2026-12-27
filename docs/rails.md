@@ -29,6 +29,8 @@ config.log_level = :debug
 
 # Optional, defaults to true in every environment. It sets the `sync` option, so
 # each record is sent as it is logged. With false, network outputs send in batches.
+# Either way a request can wait for a collector that does not answer, but at most one
+# per process and buffer_max_interval: see "Slow or unresponsive collectors" in buffering.md.
 config.autoflush_log = false
 
 # Optional, use a URI to configure

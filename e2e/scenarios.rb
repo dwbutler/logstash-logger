@@ -167,6 +167,32 @@ module E2E
     compare(may_miss: logged_ids, may_repeat: logged_ids, may_cut_off: true)
   end
 
+  # Every log call tries to send here, but after one that timed out nothing may
+  # try again for an hour, so all requests that follow have to be quick. What
+  # may be lost is the same as in 'outage'.
+  Scenario.define 'unresponsive', 'The collector stops answering: one request per worker waits, the others are quick, the records arrive later',
+    outputs: %w[tls] do
+    start_collector
+    start_app(autoflush: true, logstash: { buffer_max_interval: 3600, connect_timeout: 3 })
+    request_every_worker(20)
+    wait_for_records
+    before = logged_ids
+
+    collector.stop
+    collector.start(answering: false)
+    app.requests(1) { (app.booted - app.pids_reporting(/./)).empty? }
+    unnoticed = logged_ids - before
+    app.requests(1) { (app.booted - app.pids_reporting(/timed out/)).empty? }
+    request_every_worker(100, limit: 2.5) # less than connect_timeout
+    during = logged_ids - before
+
+    collector.answer
+    request_every_worker(20, force_flush: true)
+    wait_for_records(logged_ids - unnoticed)
+    app.stop
+    compare(may_miss: unnoticed, may_repeat: during)
+  end
+
   Scenario.define 'daemon', 'logger.close, then Process.daemon: nothing is lost or repeated', outputs: NETWORK do
     start_collector
     new_app(boot_records: 20).run_daemon

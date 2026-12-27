@@ -190,6 +190,7 @@ module LogStashLogger
         return if messages.empty?
         if @drop_messages_on_flush_error
           log_warning("dropping #{messages.size} records after a failed request")
+          buffer_attempt_failed
         else
           log_warning("#{messages.size} records will be retried on the next flush")
           buffer_requeue(messages, @buffer_group)
