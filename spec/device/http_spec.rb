@@ -16,7 +16,7 @@ describe LogStashLogger::Device::HTTP do
     it "sends a JSON array by default" do
       device = LogStashLogger::Device.new(type: :http, url: url, sync: true)
       expect(http_connection).to receive(:post)
-        .with(URI(url), "[{\"a\":1}\n,{\"b\":2}]", anything)
+        .with('/', "[{\"a\":1}\n,{\"b\":2}]", anything)
         .and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
       device.write_batch(messages)
     end
@@ -24,7 +24,7 @@ describe LogStashLogger::Device::HTTP do
     it "sends a JSON array with format: :json_array" do
       device = LogStashLogger::Device.new(type: :http, url: url, sync: true, format: :json_array)
       expect(http_connection).to receive(:post)
-        .with(URI(url), "[{\"a\":1}\n,{\"b\":2}]", anything)
+        .with('/', "[{\"a\":1}\n,{\"b\":2}]", anything)
         .and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
       device.write_batch(messages)
     end
@@ -32,7 +32,7 @@ describe LogStashLogger::Device::HTTP do
     it "sends newline-delimited JSON with format: :ndjson" do
       device = LogStashLogger::Device.new(type: :http, url: url, sync: true, format: :ndjson)
       expect(http_connection).to receive(:post)
-        .with(URI(url), "{\"a\":1}\n{\"b\":2}\n", anything)
+        .with('/', "{\"a\":1}\n{\"b\":2}\n", anything)
         .and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
       device.write_batch(messages)
     end
@@ -40,7 +40,7 @@ describe LogStashLogger::Device::HTTP do
     it "accepts the format as a string" do
       device = LogStashLogger::Device.new(type: :http, url: url, sync: true, format: "ndjson")
       expect(http_connection).to receive(:post)
-        .with(URI(url), "{\"a\":1}\n{\"b\":2}\n", anything)
+        .with('/', "{\"a\":1}\n{\"b\":2}\n", anything)
         .and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
       device.write_batch(messages)
     end
@@ -186,7 +186,7 @@ describe LogStashLogger::Device::HTTP, 'records the collector rejects' do
   # Stubs the HTTP endpoint: any request containing a "BAD" record gets the
   # given error status, and every other request succeeds and is recorded.
   def stub_endpoint_rejecting_bad_records(status:, message:)
-    allow(http_connection).to receive(:post) do |_url, body, _headers|
+    allow(http_connection).to receive(:post) do |_path, body, _headers|
       if body.include?('BAD')
         klass = Net::HTTPResponse::CODE_TO_OBJ[status]
         klass.new('1.1', status, message)
@@ -246,7 +246,7 @@ describe LogStashLogger::Device::HTTP, 'records the collector rejects' do
   end
 
   it 'sends records that are not Strings as text' do
-    allow(http_connection).to receive(:post) { |_u, body, _h| sent << body; Net::HTTPOK.new('1.1', '200', 'OK') }
+    allow(http_connection).to receive(:post) { |_path, body, _headers| sent << body; Net::HTTPOK.new('1.1', '200', 'OK') }
     device(format: :ndjson).write_batch([123, '{"a":1}'])
     expect(sent).to eq(["123\n{\"a\":1}\n"])
   end

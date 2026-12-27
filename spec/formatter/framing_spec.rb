@@ -48,7 +48,7 @@ describe 'Record framing when a record cannot be formatted' do
     messages = [failing, 'next record'].map { |m| formatter.call('INFO', Time.now, nil, m) }
     device = LogStashLogger::Device.new(type: :http, url: 'http://localhost', sync: true)
     body = nil
-    allow(http_connection).to receive(:post) { |_url, b, _h| body = b; Net::HTTPOK.new('1.1', '200', 'OK') }
+    allow(http_connection).to receive(:post) { |_path, b, _headers| body = b; Net::HTTPOK.new('1.1', '200', 'OK') }
 
     device.write_batch(messages)
 

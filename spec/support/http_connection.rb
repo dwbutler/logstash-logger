@@ -1,7 +1,7 @@
 require 'net/http'
 
 # Stands in for the connection the HTTP output opens for each request, so that
-# specs can stub the answer to its post(url, body, headers).
+# specs can stub the answer to its post(path, body, headers).
 module HTTPConnectionHelper
   def http_connection
     @http_connection ||= instance_double(Net::HTTP).tap do |connection|

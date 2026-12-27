@@ -83,7 +83,8 @@ module LogStashLogger
         # open_timeout covers connecting, and then the TLS handshake
         Net::HTTP.start(@url.hostname, @url.port, use_ssl: @url.scheme == 'https', open_timeout: @connect_timeout,
                         write_timeout: @write_timeout, read_timeout: @read_timeout) do |http|
-          http.post(@url, body, @headers)
+          # Not @url: on Ruby 3.3 and 3.4, Net::HTTP cannot send a URI object with an IPv6 address
+          http.post(@url.request_uri, body, @headers)
         end
       end
 
