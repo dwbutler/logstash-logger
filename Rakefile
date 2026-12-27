@@ -20,4 +20,14 @@ RSpec::Core::RakeTask.new("spec:udp") do |t|
   t.verbose = false
 end
 
+desc "Run the end-to-end scenarios, or only those given: rake 'e2e[stop,outage:tcp]'"
+task :e2e do |_, args|
+  # The app has a Gemfile of its own
+  Bundler.with_unbundled_env do
+    ENV['BUNDLE_GEMFILE'] = File.expand_path('e2e/Gemfile', __dir__)
+    sh 'bundle check > /dev/null || bundle install'
+    ruby 'e2e/run.rb', *args.extras
+  end
+end
+
 task :default => ["spec:tcp", "spec:udp"]

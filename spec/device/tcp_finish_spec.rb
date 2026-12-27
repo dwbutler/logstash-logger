@@ -156,6 +156,7 @@ describe LogStashLogger::Device::TCP, 'ending the connection' do
       end
     end
 
+    # A wait can end slightly early by this clock, so lower limits allow for 0.1
     def seconds
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       yield
@@ -166,7 +167,7 @@ describe LogStashLogger::Device::TCP, 'ending the connection' do
       it "waits FINISH_TIMEOUT for a #{kind} collector that never reads" do
         dev = connected_device(kind)
         dev.write("record\n")
-        expect(seconds { dev.close }).to be_between(described_class::FINISH_TIMEOUT, described_class::FINISH_TIMEOUT + 2)
+        expect(seconds { dev.close }).to be_between(described_class::FINISH_TIMEOUT - 0.1, described_class::FINISH_TIMEOUT + 2)
         expect(dev).not_to be_connected
       end
 
@@ -215,7 +216,7 @@ describe LogStashLogger::Device::TCP, 'ending the connection' do
     it 'does not wait longer than write_timeout for session tickets' do
       dev = half_connected_device(write_timeout: 1.5)
       dev.write("record\n")
-      expect(seconds { dev.close }).to be_between(1.5, 3)
+      expect(seconds { dev.close }).to be_between(1.4, 3)
     end
 
     it 'stops waiting for a collector that never stops sending' do
