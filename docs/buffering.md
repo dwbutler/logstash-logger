@@ -67,6 +67,14 @@ If you don't want to lose messages when the buffer gets full, you can set
 `drop_messages_on_full_buffer = false`. Note that if the buffer gets full, any
 incoming log message will block until there is room, which could be undesirable.
 
+## Slow or unresponsive collectors
+
+With `sync` on, every log call sends its record. With it off, a log call sends only when it fills the buffer, and `logger.flush`, which Rails calls after every request, only when a batch is due. A thread that sends waits for the collector.
+
+If sending fails after 0.25 seconds or more, for example because a connect or a write timed out, log calls and plain `logger.flush` keep the records in the buffer and do not try again for `buffer_max_interval` seconds. So while the collector does not answer, at most one thread in each process waits per `buffer_max_interval`, for each output. A successful flush, or a failure that takes less than 0.25 seconds, ends this early. The background thread, `logger.flush(force: true)`, `logger.close` and the flush at exit always try at once.
+
+A failure that takes less than 0.25 seconds, such as a dropped or refused connection, is tried again by the next log call or flush that has something to send, unless the buffer is full (see [Full Buffer](#full-buffer)). A `connect_timeout` or `write_timeout` below 0.25 seconds therefore does not limit how often threads wait.
+
 ## Records that can never be delivered
 
 Some outputs can reject a record for a reason that will not go away on retry, such as its size.
@@ -90,8 +98,8 @@ that says so and gives its size, so the collector still sees it. See
 
 On a buffered output, `logger.flush` sends the buffered records only when a batch is
 due: when the buffer holds `buffer_max_items` records, or `buffer_max_interval` seconds
-have passed since the last successful flush. Otherwise, or while another flush is
-running, it sends nothing. It returns `true` either way.
+have passed since the last successful flush. Otherwise, while another flush is
+running, or for a while after a [slow failure](#slow-or-unresponsive-collectors), it sends nothing. It returns `true` either way.
 
 This is because Rails calls `flush` on its logger after every request. Sending each
 time would make every request's thread wait for the log collector.

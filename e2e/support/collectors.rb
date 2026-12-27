@@ -25,6 +25,7 @@ module E2E
   # Every collector has the same methods:
   #   options   the config.logstash options that send records to it
   #   start     starts it, also again after stop, on the same port
+  #   answer    TCP, TLS and HTTP: call after start(answering: false)
   #   stop      takes it down, like a collector that is restarted
   #   finish    call when no sender is left: takes in what is still on its way
   #   received  the records so far
@@ -68,12 +69,18 @@ module E2E
       { type: 'tcp', host: '127.0.0.1', port: @port }
     end
 
-    def start
+    # +answering+ false: the system accepts connections, but nothing reads from
+    # them or answers a TLS handshake until answer is called.
+    def start(answering: true)
       @server = Socket.new(:INET, :STREAM)
       @server.setsockopt(:SOCKET, :REUSEADDR, true)
       @server.setsockopt(:SOCKET, :RCVBUF, @receive_buffer) if @receive_buffer
       @server.bind(Addrinfo.tcp('127.0.0.1', @port))
       @server.listen(128)
+      answer if answering
+    end
+
+    def answer
       @wake, @waker = IO.pipe
       @acceptor = Thread.new { accept_connections }
     end
@@ -143,11 +150,12 @@ module E2E
     end
 
     def stop_accepting
-      return unless @acceptor
+      return unless @server
+      answer unless @acceptor
       @waker.close
       @acceptor.join
-      @acceptor = nil
       [@server, @wake].each(&:close)
+      @acceptor = @server = nil
     end
 
     # The other end of each connection is closed or its process has ended, so
