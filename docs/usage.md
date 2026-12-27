@@ -17,7 +17,7 @@ file_logger = LogStashLogger.new(type: :file, path: 'log/development.log', sync:
 unix_logger = LogStashLogger.new(type: :unix, path: '/tmp/sock')
 syslog_logger = LogStashLogger.new(type: :syslog)
 redis_logger = LogStashLogger.new(type: :redis)
-kafka_logger = LogStashLogger.new(type: :kafka)
+kafka_logger = LogStashLogger.new(type: :kafka, brokers: 'localhost:9092', topic: 'logstash-topic')
 stdout_logger = LogStashLogger.new(type: :stdout)
 stderr_logger = LogStashLogger.new(type: :stderr)
 io_logger = LogStashLogger.new(type: :io, io: io)
@@ -154,7 +154,7 @@ unix:///tmp/socket
 file:///path/to/file
 redis://localhost:6379
 rediss://localhost:6379
-kafka://localhost:9092
+kafka://localhost:9092/logstash-topic
 http://localhost:8080/path
 https://localhost:8080/path
 stdout:/
@@ -167,6 +167,8 @@ Pass the URI into your logstash logger like so:
 # Read the URI from an environment variable
 logger = LogStashLogger.new(uri: ENV['LOGSTASH_URI'])
 ```
+
+An IPv6 address needs brackets in a URI, for example `tcp://[::1]:5229`, and none in the `host` option: `host: '::1'`. The UDP output uses IPv6 only if the host has no IPv4 address, so for a name with both, such as `localhost`, the collector must listen on IPv4. On JRuby, checking a TLS certificate for an IPv6 address requires jruby-openssl 0.19.0 or later, which is included in JRuby 10.1.
 
 When the same option is set in more than one place, the query of the URI wins over the rest of the URI, and the URI wins over the other options.
 
@@ -211,7 +213,7 @@ disadvantages of each type:
   This is okay for many applications.
 * TCP verifies that every message has been received via two-way communication. It also supports SSL for secure transmission
   of log messages over a network. This could slow your app down to a crawl if the TCP listener is under heavy load.
-* A file is simple to use, but you will have to worry about log rotation and running out of disk space.
+* A file is simple to use, but you will have to worry about log rotation and running out of disk space. If a tool such as logrotate moves the file, call `logger.reopen` afterwards. It works for the files of a multi delegator, balancer or multi logger too, and does nothing to other outputs. As with Ruby's own Logger, call it outside of the signal handler itself, for example in a thread that the handler starts.
 * Writing to a Unix socket is faster than writing to a TCP or UDP port, but only works locally.
 * Writing to Redis is good for distributed setups that generate tons of logs. However, you will have another moving part and
   have to worry about Redis running out of memory.

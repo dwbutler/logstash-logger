@@ -194,7 +194,7 @@ module LogStashLogger
           if normalized[:hosts]
             normalized[:brokers] = normalized[:hosts]
           elsif normalized[:host]
-            broker = normalized[:host]
+            broker = bracket_ipv6(normalized[:host])
             broker = "#{broker}:#{normalized[:port]}" if normalized[:port]
             normalized[:brokers] = broker
           end
@@ -203,6 +203,11 @@ module LogStashLogger
           normalized[:topic] = normalized[:path].to_s.sub(%r{\A/}, '')
         end
         normalized
+      end
+
+      # The client parses a broker as a URI, where an IPv6 address needs brackets
+      def bracket_ipv6(host)
+        host.to_s.match?(/\A[\h.]*:[\h.]*:[\h.:]*\z/) ? "[#{host}]" : host
       end
 
       def make_cert_bundle(opts)

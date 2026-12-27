@@ -49,6 +49,8 @@ config = LogStashLogger.configure do |config|
 end
 ```
 
+You can call `LogStashLogger.configure` more than once, for example in separate initializers. Each call keeps the settings of the earlier ones, and setting the same option again replaces its value. There is one `customize_event` block, so a second one replaces the first.
+
 You can also customize events on a per-logger basis by passing a callable object
 (lambda or proc) to the `customize_event` option when creating a logger:
 

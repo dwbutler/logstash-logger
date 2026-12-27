@@ -31,6 +31,7 @@ module LogStashLogger
       end
 
       def call(severity, time, progname, message)
+        severity = severity_label(severity)
         event = build_event(message, severity, time)
         frame_event(event, progname) unless event.cancelled?
       rescue StandardError => e
@@ -39,6 +40,13 @@ module LogStashLogger
       end
 
       private
+
+      # Ruby's Logger passes the name of the level, but Syslog::Logger passes
+      # its number. Every output gets the names Ruby's Logger uses.
+      def severity_label(severity)
+        return severity unless severity.is_a?(Integer)
+        ::Logger::SEV_LABEL[severity] || 'ANY'.freeze
+      end
 
       # Wraps a built event in this formatter's record framing. Formatters that
       # add a header or trailer override this; the fallback below goes through
@@ -131,10 +139,24 @@ module LogStashLogger
         end
 
         if LogStashLogger.configuration.max_message_size && event['message'].is_a?(String)
-          event['message'.freeze] = event['message'.freeze].byteslice(0, LogStashLogger.configuration.max_message_size)
+          event['message'.freeze] = truncate(event['message'.freeze], LogStashLogger.configuration.max_message_size)
         end
 
         event
+      end
+
+      # The first characters of the text that fit in the limit, which counts
+      # the bytes of the JSON record's UTF-8. Invalid bytes that were logged
+      # stay, for format_event to handle.
+      def truncate(text, limit)
+        text = text.encode(Encoding::UTF_8) unless string_has_encoding_issue?(text)
+        utf8 = text.dup.force_encoding(Encoding::UTF_8)
+        # Look back from the limit for a character that ends after it
+        split = (1..3).find do |back|
+          char = utf8.byteslice(limit - back, 4).to_s[0] if back <= limit
+          char&.valid_encoding? && char.bytesize > back
+        end
+        text.byteslice(0, limit - split.to_i)
       end
 
       def format_event(event)
