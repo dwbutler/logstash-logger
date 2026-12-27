@@ -81,6 +81,14 @@ module LogStashLogger
       end
     end
 
+    # A failed flush that took at least this many seconds starts a hold-off:
+    # threads that log, or call plain flush, do not try again until
+    # buffer_max_interval has passed. This covers every way a collector can fail
+    # to answer, whatever error the output raises. A failure that returns sooner,
+    # such as a dropped or refused connection, is retried at once: it costs the
+    # caller little, and waiting would let the buffer fill up and drop records.
+    SLOW_FAILURE = 0.25
+
     # Initialize the buffer.
     #
     # Call directly from your constructor if you wish to set some non-default
@@ -120,6 +128,10 @@ module LogStashLogger
       # Created here, before other threads can use the buffer, so they never
       # race to create it
       @flush_timer_mutex = Mutex.new
+
+      # Not in @buffer_state, which drop_messages_on_flush_error replaces after
+      # each failure
+      @hold_off_until = nil
 
       reset_buffer
     end
@@ -206,7 +218,7 @@ module LogStashLogger
       flush_timer_thread unless @flush_timer_thread
 
       if @buffer_config[:autoflush]
-        buffer_flush(force: true)
+        buffer_flush(force: true, hold_off: true)
       elsif buffer_full?
         # The record that fills the buffer flushes it
         make_room
@@ -224,6 +236,13 @@ module LogStashLogger
       # Belongs to the running flush, not to whichever state is current: a
       # reset during the flush must not carry it into the next one
       @flush_requeued = true
+      buffer_attempt_failed
+    end
+
+    # For an output that handles an error itself instead of raising it: the
+    # running flush did not reach the collector. Call from inside a flush.
+    def buffer_attempt_failed
+      @attempt_failed = true
     end
 
     # Try to flush events.
@@ -232,11 +251,13 @@ module LogStashLogger
     # * :max_items have not been accumulated
     # * :max_interval seconds have not elapased since the last flush
     # * another flush is in progress
+    # * a slow failure started a hold-off, see SLOW_FAILURE
     #
     # <code>buffer_flush(:force => true)</code> will cause a flush to occur even
     # if +:max_items+ or +:max_interval+ have not been reached. A forced flush
     # will still return immediately (without flushing) if another flush is
-    # currently in progress.
+    # currently in progress. It ignores a hold-off, unless <code>:hold_off => true</code>
+    # is given too, as it is when a log call flushes.
     #
     # <code>buffer_flush(:final => true)</code> is identical to <code>buffer_flush(:force => true)</code>,
     # except that if another flush is already in progress, <code>buffer_flush(:final => true)</code>
@@ -268,11 +289,15 @@ module LogStashLogger
 
       items_flushed = 0
       @flush_requeued = false
+      @attempt_failed = false
 
       begin
         time_since_last_flush = (Time.now - state[:last_flush])
 
         return 0 if state[:pending_count] == 0
+        # Checked while holding the lock, so a thread that comes here just as
+        # another one's attempt fails does not wait as well
+        return 0 if (!force || options[:hold_off]) && holding_off?
         return 0 if (!force) &&
            (state[:pending_count] < @buffer_config[:max_items]) &&
            (time_since_last_flush < @buffer_config[:max_interval])
@@ -296,6 +321,7 @@ module LogStashLogger
         end if @buffer_config[:logger]
 
         state[:outgoing_items].each do |group, events|
+          started = monotonic_time
           begin
             if group.nil?
               flush(events,final)
@@ -311,9 +337,11 @@ module LogStashLogger
             # Records the output put back to retry count as a failed flush,
             # so writers wait buffer_max_interval before trying again.
             state[:last_flush_error] = @flush_requeued ? Time.now : nil
+            @attempt_failed ? flush_failed(started) : @hold_off_until = nil
 
           rescue => e
             state[:last_flush_error] = Time.now
+            flush_failed(started)
 
             @buffer_config[:logger].warn do
               warn_output = {
@@ -329,6 +357,10 @@ module LogStashLogger
             end
 
             reset_buffer if @buffer_config[:drop_messages_on_flush_error]
+          rescue Exception
+            # A timeout around the caller, such as Rack::Timeout, ended the attempt
+            flush_failed(started)
+            raise
           end
         end
 
@@ -399,13 +431,13 @@ module LogStashLogger
     def lock_for_final_flush(state)
       timeout = @buffer_config[:final_flush_timeout]
       return state[:flush_mutex].lock if timeout.nil?
-      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+      deadline = monotonic_time + timeout
       return true if state[:flush_mutex].try_lock
       loop do
         sleep 0.01
         # Checked before trying the lock, so a lock freed only after the
         # deadline does not start a flush that could block again
-        if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+        if monotonic_time >= deadline
           unsent = [state, @buffer_state].uniq(&:object_id).sum { |s| s[:pending_count] + s[:outgoing_count] }
           on_final_flush_timeout(unsent) if respond_to?(:on_final_flush_timeout)
           return false
@@ -435,6 +467,7 @@ module LogStashLogger
         # stays in place until the new one replaces it, so a thread entering
         # buffer_receive meanwhile never sees no state at all.
         @buffer_state[:full_reported] = false if @buffer_state
+        @hold_off_until = nil
         reset_buffer
       end
     end
@@ -487,7 +520,23 @@ module LogStashLogger
     def make_room
       last_error = @buffer_state[:last_flush_error]
       return if last_error && (Time.now - last_error) < @buffer_config[:max_interval]
-      buffer_flush(force: true)
+      buffer_flush(force: true, hold_off: true)
+    end
+
+    # Only the last attempt counts: a quick failure means that the collector
+    # answers again, so it ends the hold-off
+    def flush_failed(started)
+      now = monotonic_time
+      @hold_off_until = now - started >= SLOW_FAILURE ? now + @buffer_config[:max_interval] : nil
+    end
+
+    def holding_off?
+      hold_off_until = @hold_off_until
+      hold_off_until && monotonic_time < hold_off_until
+    end
+
+    def monotonic_time
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
 
     # Counts a dropped record in the same step that opens the episode, so a

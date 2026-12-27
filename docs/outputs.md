@@ -36,8 +36,10 @@ LogStashLogger.new(type: :tcp, host: 'logstash.example.com', port: 5228, connect
 ```
 
 A connect or write that times out is handled like any other connection error:
-the connection is dropped, the records stay in the buffer, and the next flush
-tries again. A record that was partly sent when the write timed out is sent
+the connection is dropped, the records stay in the buffer, and a later flush
+tries again. While the collector does not answer, at most one thread in each process
+waits per `buffer_max_interval`; see
+[Slow or unresponsive collectors](buffering.md#slow-or-unresponsive-collectors). A record that was partly sent when the write timed out is sent
 again in full on the new connection, so the collector may see a cut-off copy
 of it on the old one.
 

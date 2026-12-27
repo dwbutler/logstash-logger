@@ -174,6 +174,7 @@ module LogStashLogger
       end
 
       def reset
+        @hold_off_until = nil
         reset_buffer
         disconnect
       end
