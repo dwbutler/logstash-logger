@@ -155,6 +155,26 @@ describe LogStashLogger::Device::Connectable, 'buffer_max_interval' do
     end
   end
 
+  it 'does not build the buffer again when the timer runs before the constructor returns' do
+    device_class = Class.new(RecordingDevice) do
+      attr_reader :resets
+
+      def reset_buffer
+        @resets = @resets.to_i + 1
+        super
+      end
+
+      def flush_timer_thread
+        super.tap { sleep 0.1 }
+      end
+    end
+    dev = device_class.new(buffer_max_interval: 0)
+
+    expect(dev.resets).to eq(1)
+  ensure
+    dev&.close
+  end
+
   [0, '0'].each do |zero|
     it "flushes on the timer when it is #{zero.inspect}" do
       dev = device(zero)
