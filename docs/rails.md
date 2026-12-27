@@ -346,6 +346,25 @@ config.logstash = [
 
 Each entry takes the same options as `config.logstash`. As there, a file output without a `path` uses the Rails log path, and `config.autoflush_log` replaces `sync`. No logger is set up for an empty Array.
 
+## Request tags
+
+`config.log_tags` works as with Rails' own logger. Every record of a request gets the tags in its `tags` field, whatever the type of the logger:
+
+```ruby
+config.log_tags = [:request_id]
+# {"message":"Completed 200 OK in 5ms","tags":["0d2ab3e5-6a5e-4f0b-9f0a-3c1d3f1b7c55"],...}
+```
+
+The tags belong to the thread, so other LogStashLogger loggers that you use during the request add them too.
+
+The formatters of this gem write the tags. Other formatters, such as `::Logger::Formatter`, do not. To put the tags in front of the message there, as Rails does, extend the formatter:
+
+```ruby
+formatter = ::Logger::Formatter.new
+config.logstash.formatter = formatter
+config.after_initialize { formatter.extend(ActiveSupport::TaggedLogging::Formatter) }
+```
+
 ## Logging HTTP request data
 
 In web applications, you can log data from HTTP requests (such as headers) using the

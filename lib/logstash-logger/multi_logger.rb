@@ -63,6 +63,8 @@ module LogStashLogger
     private :silence_loggers
 
     def tagged(*tags, &block)
+      return tagged_copy(tags) unless block
+
       taggable_loggers = @loggers.select do |logger|
         logger.respond_to?(:tagged)
       end
@@ -78,6 +80,38 @@ module LogStashLogger
       end
     end
     private :tag_loggers
+
+    def tagged_copy(tags)
+      clone.tap do |copy|
+        copy.loggers = @loggers.map { |logger| logger.respond_to?(:tagged) ? logger.tagged(*tags) : logger }
+      end
+    end
+    private :tagged_copy
+
+    # Returns the added tags, not one result per logger: Rails removes as many
+    # tags after a request as this returned.
+    def push_tags(*tags)
+      loggers_by_tag_list.map { |logger| logger.push_tags(*tags) }.max_by(&:size) || []
+    end
+
+    def pop_tags(count = 1)
+      loggers_by_tag_list.each { |logger| logger.pop_tags(count) }
+    end
+
+    # One logger for each list of tags. Loggers from this library share the
+    # list of the thread, so a tag must be added to only one of them.
+    def loggers_by_tag_list
+      taggable_loggers = @loggers.flat_map do |logger|
+        next logger.loggers_by_tag_list if logger.is_a?(MultiLogger)
+        logger.respond_to?(:push_tags) ? [logger] : []
+      end
+
+      taggable_loggers.uniq do |logger|
+        formatter = logger.formatter
+        formatter.respond_to?(:current_tags) ? formatter.current_tags.object_id : logger.object_id
+      end
+    end
+    protected :loggers_by_tag_list
 
     # Without force, passes flush on as method_missing would. With force: true,
     # an error from one logger is reported and does not stop the others, and a

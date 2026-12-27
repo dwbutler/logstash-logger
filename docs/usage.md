@@ -136,6 +136,9 @@ logger.warn LogStash::Event.new(message: 'test', foo: 'bar')
 # Tagged logging
 logger.tagged('foo') { logger.fatal('bar') }
 # {"message":"bar","@timestamp":"2014-05-26T20:35:14.685-07:00","@version":"1","severity":"FATAL","host":"[hostname]","tags":["foo"]}
+
+# Without a block, returns a logger that adds the tags to every record
+logger.tagged('foo').fatal('bar')
 ```
 
 A JSON or Hash message cannot change the fields that describe the log call,

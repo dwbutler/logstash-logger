@@ -43,11 +43,31 @@ module LogStashLogger
     logger_options
   end
 
+  # Removes the tags that a request or job leaves on its thread. Rails counts them
+  # wrong when several loggers in its BroadcastLogger have tags, so without this
+  # they would be added to the next request too.
+  module TagCleanup
+    def self.run
+      tags = TaggedLogging.thread_tags
+      [tags, tags.size]
+    end
+
+    # On another thread the tags are not touched. Rails completes the request
+    # again on its own thread, before the next one starts there.
+    def self.complete((tags, size))
+      tags.slice!(size..) if tags.equal?(TaggedLogging.thread_tags)
+    end
+  end
+
   class Railtie < ::Rails::Railtie
     config.logstash = ActiveSupport::OrderedOptions.new
 
     initializer :logstash_logger, before: :initialize_logger do |app|
       LogStashLogger.setup(app)
+    end
+
+    initializer :logstash_logger_tags do |app|
+      app.executor.register_hook(TagCleanup)
     end
   end
 end

@@ -1,4 +1,6 @@
-require 'rails/all'
+require 'rails'
+require 'action_controller/railtie'
+require 'rack/mock'
 require 'logstash-logger'
 require 'logstash-logger/railtie'
 require 'rails/rack/silence_request'
@@ -11,6 +13,12 @@ module Test
 
     config.logstash.port = PORT
     config.log_level = :info
+
+    # For the requests under "config.log_tags"
+    config.log_tags = [:request_id, ->(_request) { "two" }, "three"]
+    config.secret_key_base = "x" * 64
+    config.hosts.clear
+    config.action_dispatch.show_exceptions = :none
   end
 end
 
@@ -313,6 +321,148 @@ describe LogStashLogger do
         it "does not configure anything" do
           expect(app.config.logger).to be_nil
         end
+      end
+    end
+
+    describe "config.log_tags" do
+      let(:tags) { %w[request-1 two three] }
+      let(:other_io) { StringIO.new }
+
+      around do |example|
+        previous = Rails.logger, ActiveSupport::LogSubscriber.logger
+        example.run
+      ensure
+        Rails.logger, ActiveSupport::LogSubscriber.logger = previous
+        Thread.current[:logstash_logger_tags] = nil
+      end
+
+      # A real request, through all of the Rails middleware
+      def request(*loggers, id: "request-1", &action)
+        Rails.logger = ActiveSupport::LogSubscriber.logger = ActiveSupport::BroadcastLogger.new(*loggers)
+        action ||= -> { Rails.logger.info("in the request") }
+        app.routes.draw { get "/tags", to: ->(_env) { action.call; [200, {}, []] } }
+        Rack::MockRequest.new(app).get("/tags", "HTTP_X_REQUEST_ID" => id)
+      end
+
+      def new_logger(**options)
+        LogStashLogger.new(type: :io, io: io, **options)
+      end
+
+      # The first word of each message, with its tags
+      def logged_tags(output = io)
+        output.string.lines.map { |line| JSON.parse(line) }.map { |event| [event["message"][/\w+/], event["tags"]] }
+      end
+
+      def tags_left
+        Thread.current[:logstash_logger_tags].to_a
+      end
+
+      # An app may format records with something that knows nothing about tags
+      def plain_formatters
+        { "Logger::Formatter" => ::Logger::Formatter.new, "a lambda" => ->(*, msg) { "#{msg}\n" },
+          "a custom class" => Class.new { def call(*, msg) = "#{msg}\n" }.new }
+      end
+
+      it "tags every record of a request, and none after it" do
+        logger = new_logger
+        request(logger)
+        logger.info("after")
+
+        expect(logged_tags).to eq([["Started", tags], ["in", tags], ["after", nil]])
+        expect(tags_left).to be_empty
+      end
+
+      %i[multi_logger multi_delegator balancer].each do |type|
+        it "adds each tag once with a #{type}" do
+          seen = []
+          customize = ->(_event) { seen << tags_left.dup }
+          request(LogStashLogger.new(type: type, customize_event: customize, outputs: [{ type: :io, io: io }, { type: :io, io: other_io }]))
+
+          records = logged_tags + logged_tags(other_io)
+          expect(records.size).to eq(type == :balancer ? 2 : 4)
+          expect(records.map(&:last)).to all(eq(tags))
+          expect(seen).to all(eq(tags))
+          expect(tags_left).to be_empty
+        end
+      end
+
+      # Rails then removes two tags, one for each logger, instead of three
+      it "leaves no tags for the next request when the broadcast has two loggers with tags" do
+        others = [LogStashLogger.new(type: :io, io: other_io), ActiveSupport::TaggedLogging.new(::Logger.new(other_io))]
+        others.each do |other|
+          [io, other_io].each { |output| output.reopen(+"") }
+          loggers = [new_logger, other]
+          request(*loggers)
+          expect(tags_left).to be_empty
+          request(*loggers, id: "request-2")
+
+          expect(logged_tags).to eq(%w[request-1 request-2].flat_map { |id| [["Started", [id, "two", "three"]], ["in", [id, "two", "three"]]] })
+          expect(other_io.string.lines.last).to include("request-2").and include("in the request")
+        end
+      end
+
+      it "leaves no tags for the next request when the app pushes tags of its own" do
+        2.times { request(new_logger) { Rails.logger.push_tags("left") } }
+
+        expect(logged_tags).to eq([["Started", tags]] * 2)
+        expect(tags_left).to be_empty
+      end
+
+      it "keeps the tags of a block around the request" do
+        logger = new_logger
+        logger.tagged("outer") do
+          request(logger)
+          logger.info("after")
+        end
+
+        expect(logged_tags).to eq([["Started", ["outer", *tags]], ["in", ["outer", *tags]], ["after", ["outer"]]])
+      end
+
+      it "leaves no tags after a request that raises" do
+        logger = new_logger
+        expect { request(logger) { raise "failed" } }.to raise_error("failed")
+
+        expect(logged_tags.first).to eq(["Started", tags])
+        expect(tags_left).to be_empty
+      end
+
+      [{}, { force: true }].each do |options|
+        it "keeps the tags after a flush(#{options.map { |k, v| "#{k}: #{v}" }.join}) in the middle of a request" do
+          request(new_logger) do
+            Rails.logger.flush(**options)
+            Rails.logger.info("flushed")
+          end
+
+          expect(logged_tags).to eq([["Started", tags], ["flushed", tags]])
+          expect(tags_left).to be_empty
+        end
+      end
+
+      it "works without tags when the formatter has no tag methods" do
+        plain_formatters.each do |name, formatter|
+          [new_logger, LogStashLogger.new(type: :multi_logger, outputs: [{ type: :io, io: io }])].each do |logger|
+            io.truncate(0)
+            io.rewind
+            (logger.respond_to?(:loggers) ? logger.loggers.first : logger).formatter = formatter
+
+            expect(request(logger).status).to eq(200), name
+            expect(io.string).to include("in the request"), name
+            expect(tags_left).to be_empty, name
+          end
+        end
+      end
+
+      it "tags records of a formatter with ActiveSupport's tag methods, and of the other outputs" do
+        logger = LogStashLogger.new(type: :multi_logger, outputs: [
+          { type: :io, io: other_io, formatter: ::Logger::Formatter }, { type: :io, io: io }
+        ])
+        logger.loggers.first.formatter.extend(ActiveSupport::TaggedLogging::Formatter)
+        request(logger)
+        logger.info("after")
+
+        expect(other_io.string.lines.map { |line| line[/-- : (.*)/, 1] })
+          .to match([/\A\[request-1\] \[two\] \[three\] Started/, "[request-1] [two] [three] in the request", "after"])
+        expect(logged_tags).to eq([["Started", tags], ["in", tags], ["after", nil]])
       end
     end
 
