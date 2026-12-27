@@ -6,7 +6,7 @@ module LogStashLogger
       attr_accessor :error_logger
 
       def initialize(opts={})
-        @sync = opts[:sync]
+        @sync = parse_boolean(opts[:sync])
         @error_logger = opts.fetch(:error_logger, LogStashLogger.configuration.default_error_logger)
       end
 
@@ -35,7 +35,9 @@ module LogStashLogger
         end
       end
 
-      def flush
+      # Nothing is buffered here, so force: true changes nothing. Connectable
+      # overrides this.
+      def flush(force: false)
         @io && @io.flush
       end
 
@@ -60,6 +62,12 @@ module LogStashLogger
       end
 
       private
+
+      # Values from a URI or ENV arrive as Strings, and "false" is a true value
+      # in Ruby. Any String but "false" is true; other values are left alone.
+      def parse_boolean(value)
+        value.is_a?(String) ? !value.strip.casecmp?('false') : value
+      end
 
       def write_to_io(message)
         @io.write(message)

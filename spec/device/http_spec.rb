@@ -103,6 +103,74 @@ describe LogStashLogger::Device::HTTP do
   end
 end
 
+describe LogStashLogger::Device::HTTP, 'errors reported to error_logger' do
+  let(:error_log) { StringIO.new }
+  let(:closed_port) { TCPServer.open('127.0.0.1', 0) { |s| s.addr[1] } }
+
+  def errors
+    error_log.string.lines.grep(/ERROR/)
+  end
+
+  def device(**opts)
+    LogStashLogger::Device.new({ type: :http, url: 'http://localhost', buffer_max_interval: 3600,
+                                 buffer_flush_at_exit: false, error_logger: ::Logger.new(error_log) }.merge(opts))
+  end
+
+  it 'reports a refused connection once per failed attempt and keeps the records' do
+    dev = device(url: "http://127.0.0.1:#{closed_port}/")
+    dev.write('a')
+    dev.write('b')
+
+    2.times do |n|
+      dev.buffer_flush(force: true)
+      expect(errors.size).to eq(n + 1)
+    end
+    expect(errors).to all(include('[LogStashLogger::Device::HTTP] Errno::ECONNREFUSED - '))
+    expect(dev.instance_variable_get(:@buffer_state)[:pending_count]).to eq(2)
+  end
+
+  [SocketError.new('unknown host'), Net::OpenTimeout.new('too slow'), OpenSSL::SSL::SSLError.new('untrusted')].each do |error|
+    it "reports and raises #{error.class}" do
+      allow(Net::HTTP).to receive(:post).and_raise(error)
+      expect { device.write_batch(['{}']) }.to raise_error(error)
+      expect(errors).to match([include("#{error.class} - #{error.message}")])
+    end
+  end
+
+  it 'reports an error status once' do
+    allow(Net::HTTP).to receive(:post).and_return(Net::HTTPServiceUnavailable.new('1.1', '503', 'Unavailable'))
+    expect { device.write_batch(['{}']) }.to raise_error(RuntimeError)
+    expect(errors).to match([include('RuntimeError - HTTP log upload failed: 503 Unavailable')])
+  end
+
+  it 'reports a connection error once while sending the records of a rejected batch one at a time' do
+    responses = [Net::HTTPBadRequest.new('1.1', '400', 'Bad Request'), Errno::ECONNRESET.new]
+    allow(Net::HTTP).to receive(:post) { responses.shift.then { |r| r.is_a?(Exception) ? raise(r) : r } }
+    expect { device.write_batch(['a', 'b']) }.to raise_error(Errno::ECONNRESET)
+    expect(errors).to match([include('Errno::ECONNRESET')])
+  end
+end
+
+describe LogStashLogger::Device::HTTP, 'with an invalid url' do
+  def device(**opts)
+    LogStashLogger::Device.new({ type: :http, url: 'http://localhost', buffer_flush_at_exit: false }.merge(opts))
+  end
+
+  ['http://user:made up@localhost', 'https://user:made/up@localhost', 'http://user:made-up@localhost:port',
+   "http://user:m\u00E1de@localhost", 'mailto:made-up'].each do |url|
+    it "does not repeat #{url.inspect} in the error" do
+      expect { device(url: url) }.to raise_error(URI::InvalidURIError) { |e|
+        expect(e.message).to start_with('url is not a valid URL')
+        expect(e.cause).to be_nil
+      }
+    end
+  end
+
+  it 'still raises an ArgumentError for a missing url' do
+    expect { device(url: nil) }.to raise_error(ArgumentError, /expected URI object or URI string/)
+  end
+end
+
 describe LogStashLogger::Device::HTTP, 'records the collector rejects' do
   let(:url) { 'http://localhost' }
   let(:error_log) { StringIO.new }

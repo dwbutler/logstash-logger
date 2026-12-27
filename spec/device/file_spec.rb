@@ -26,6 +26,50 @@ describe LogStashLogger::Device::File do
     end
   end
 
+  describe "sync" do
+    let(:other_file) { Tempfile.new('other') }
+
+    def file_sync(device)
+      device.to_io.sync
+    end
+
+    it "is on by default, so a record is in the file right after the write" do
+      file_device.write("test\n")
+
+      expect(::File.read(file.path)).to eq("test\n")
+    end
+
+    it "stays on after a reset" do
+      file_device.reset
+
+      expect(file_sync(file_device)).to be(true)
+    end
+
+    it "is turned off by sync: false" do
+      device = LogStashLogger::Device.new(type: :file, path: file.path, sync: false)
+
+      expect(file_sync(device)).to be(false)
+      device.reset
+      expect(file_sync(device)).to be(false)
+    end
+
+    %i[multi_delegator balancer].each do |type|
+      it "uses a top-level value of a #{type} instead of the default" do
+        outputs = [{ type: :file, path: file.path }, { type: :file, path: other_file.path, sync: true }]
+        device = LogStashLogger::Device.new(type: type, sync: false, outputs: outputs)
+
+        expect(device.devices.map { |output| file_sync(output) }).to eq([false, true])
+      end
+    end
+
+    it "uses a top-level value of a multi_logger instead of the default" do
+      outputs = [{ type: :file, path: file.path }, { type: :file, path: other_file.path, sync: true }]
+      logger = LogStashLogger.new(type: :multi_logger, sync: false, outputs: outputs)
+
+      expect(logger.loggers.map { |child| file_sync(child.device) }).to eq([false, true])
+    end
+  end
+
   context "with shift options" do
     let(:shift_file) do
       temp = Tempfile.new('logstash_shift')
@@ -89,6 +133,69 @@ describe LogStashLogger::Device::File do
       period_device.close
 
       expect(::File.read(period_file.path)).to end_with("before\nafter\n")
+    end
+
+    describe "#flush" do
+      let(:unsynced_device) do
+        LogStashLogger::Device.new(type: :file, path: period_file.path, shift_age: 'daily', sync: false)
+      end
+
+      after { unsynced_device.close }
+
+      it "writes out the records Ruby holds for the file" do
+        unsynced_device.write("test\n")
+        expect(::File.read(period_file.path)).not_to include("test")
+
+        unsynced_device.flush
+        expect(::File.read(period_file.path)).to end_with("test\n")
+      end
+
+      it "works after a reset" do
+        unsynced_device.reset
+        unsynced_device.write("test\n")
+        unsynced_device.flush
+
+        expect(::File.read(period_file.path)).to end_with("test\n")
+      end
+
+      it "does nothing after close" do
+        unsynced_device.close
+
+        expect { unsynced_device.flush }.not_to raise_error
+      end
+
+      it "flushes the new file after a rotation" do
+        old_file = shift_device.to_io
+        2.times { shift_device.write("a" * 10) }
+        expect(shift_device.to_io).not_to be(old_file)
+
+        expect(shift_device.to_io).to receive(:flush).and_call_original
+        shift_device.flush
+      end
+
+      it "does nothing when a failed rotation left the file closed" do
+        allow(::File).to receive(:rename).and_raise(Errno::EACCES)
+        expect { 2.times { shift_device.write("a" * 10) } }.to output(/shifting failed|rotation|writing failed/).to_stderr
+        expect(shift_device.to_io).to be_closed
+
+        expect { shift_device.flush }.not_to raise_error
+      end
+
+      %i[multi_delegator balancer multi_logger].each do |type|
+        it "works inside a #{type}" do
+          error_io = StringIO.new
+          logger = LogStashLogger.new(
+            type: type, sync: false, error_logger: ::Logger.new(error_io),
+            outputs: [{ type: :file, path: period_file.path, shift_age: 'daily' }]
+          )
+          logger.info("test")
+          logger.flush
+
+          expect(error_io.string).to be_empty
+          expect(::File.read(period_file.path)).to include('"message":"test"')
+          logger.close
+        end
+      end
     end
 
     it "uses shift_period_suffix for time-based rotation" do

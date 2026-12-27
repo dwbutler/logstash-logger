@@ -19,21 +19,21 @@ module LogStashLogger
         @buffer_max_interval = parse_buffer_max_interval(opts[:buffer_max_interval])
         @drop_messages_on_flush_error =
           if opts.key?(:drop_messages_on_flush_error)
-            opts.delete(:drop_messages_on_flush_error)
+            parse_boolean(opts.delete(:drop_messages_on_flush_error))
           else
             false
           end
 
         @drop_messages_on_full_buffer =
           if opts.key?(:drop_messages_on_full_buffer)
-            opts.delete(:drop_messages_on_full_buffer)
+            parse_boolean(opts.delete(:drop_messages_on_full_buffer))
           else
             true
           end
 
         @buffer_flush_at_exit =
           if opts.key?(:buffer_flush_at_exit)
-            opts.delete(:buffer_flush_at_exit)
+            parse_boolean(opts.delete(:buffer_flush_at_exit))
           else
             true
           end
@@ -74,9 +74,12 @@ module LogStashLogger
         buffer_receive(message, @buffer_group)
       end
 
-      def flush(*args)
+      # Without arguments, flushes only when a batch is due: Rails calls this after every request.
+      # With force: true, sends everything now, after waiting for a running flush as #close does.
+      # The buffer calls this too, with a batch: flush(records, final) or flush(records, group, final).
+      def flush(*args, force: false)
         if args.empty?
-          buffer_flush
+          force ? buffer_flush(final: true) { flush_io } : buffer_flush
         else
           messages, group = *args
           write_batch(messages, group)
@@ -98,16 +101,19 @@ module LogStashLogger
       # After the optional final flush, stops the flush timer and closes the
       # connection. A closed device can be used again: the next write
       # reconnects and restarts the timer. Records the final flush could not
-      # send stay in the buffer for the next flush.
+      # send stay in the buffer for the next flush. A connection that a flush is
+      # still stuck on is closed at once, without finish_connection.
       def close(opts = {})
-        if opts.fetch(:flush, true)
-          begin
-            buffer_flush(final: true)
-          rescue => e
-            # A raising on_flush_error hook or buffer logger must not keep
-            # the timer running or the connection open
-            log_error(e)
+        begin
+          if opts.fetch(:flush, true)
+            buffer_flush(final: true) { finish_connection }
+          else
+            buffer_unless_flushing { finish_connection }
           end
+        rescue => e
+          # A raising on_flush_error hook or buffer logger must not keep
+          # the timer running or the connection open
+          log_error(e)
         end
         buffer_stop_timer
 
@@ -179,12 +185,27 @@ module LogStashLogger
 
       private
 
+      # Called by #close and when the process exits, once everything is written.
+      # Outputs whose connection needs more than a plain close to deliver what
+      # was written implement it. Never called to recover from an error.
+      def finish_connection
+      end
+
       # Drops the connection but keeps the buffer running, so the next flush
       # reconnects. Used to recover from errors; #close also stops the timer.
       def disconnect
         close!
       rescue => e
         log_error(e)
+      end
+
+      # With sync: false, Ruby can still hold records that were written to the
+      # socket. Never touches a connection inherited from a parent process.
+      def flush_io
+        return unless @io_pid == Process.pid && @io.respond_to?(:flush)
+        with_connection { @io.flush }
+      rescue StandardError
+        nil # with_connection has reported it
       end
 
       # A forked process shares the parent's connection. Writing to it, or

@@ -42,10 +42,10 @@ module LogStashLogger
       # through error_logger and does not stop the others.
       def self.delegate_to_all(*methods)
         methods.each do |m|
-          define_method(m) do |*args|
+          define_method(m) do |*args, **opts|
             devices.each do |device|
               begin
-                device.send(m, *args)
+                device.send(m, *args, **opts)
               rescue => e
                 log_device_error(device, e)
               end
