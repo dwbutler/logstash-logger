@@ -79,16 +79,12 @@ multi_delegating_logger = LogStashLogger.new(
 
 # Balance messages between several outputs.
 # Works the same as multi delegator, but randomly chooses an output to send each message.
-# If handing the message to the chosen output raises an error, the error is reported
-# to the error_logger and the message is sent to another output instead. This covers
-# sync outputs, file and IO outputs, and buffered outputs whose buffer refuses the
-# message. Buffered network outputs accept the message into their own buffer and
-# retry delivery from there instead of failing over.
+# While an output is down, messages go to the others. See "Balancer failover" below.
 balancer_logger = LogStashLogger.new(
   type: :balancer,
   outputs: [
-    { type: :udp, host: 'host1', port: 5228 },
-    { type: :udp, host: 'host2', port: 5228 }
+    { type: :tcp, host: 'host1', port: 5228 },
+    { type: :tcp, host: 'host2', port: 5228 }
   ])
 
 # Send messages to multiple loggers.
@@ -112,6 +108,19 @@ uses UDP, which needs a `port`.
 `ssl_enable` turns on TLS for TCP and Redis outputs. The other TLS options of the TCP
 output do not work with Redis, so set them on the TCP output rather than at the top
 level. See [TLS with Redis](ssl.md#tls-with-redis).
+
+### Balancer failover
+
+A balancer sends each message to one randomly chosen output. If that output raises an error, as a file or IO output does, the error is reported to the `error_logger` and the message goes to another output.
+
+The outputs that send over a connection have a [buffer](buffering.md) and retry by themselves. The balancer passes over such an output, with `sync` on or off, while its last attempt to send failed or its buffer is full:
+
+* Messages that the output had already accepted are not moved, because part of them may have arrived. They wait in its buffer, are sent when it recovers, and are lost if the process exits before that. With `sync: true` this is usually one message, otherwise up to `buffer_max_items`.
+* The background flush tries the output again every `buffer_max_interval` seconds (5 by default), and new messages go to it again once that succeeds. With a long `buffer_max_interval`, recovery takes that long. A `logger.flush` that sends something can end it sooner.
+* With `drop_messages_on_flush_error`, no message waits to be tried again. The output is then given one new message for each attempt, which is lost if the output is still down.
+* If no working output has room, the message waits in the buffer of one that is down. If every buffer is full, it is dropped and reported as described in [Full Buffer](buffering.md#full-buffer). If any output has `drop_messages_on_full_buffer: false`, the log call instead waits for the first output with room.
+
+A failure is noticed only when sending fails. A TCP connection that has just ended can still accept messages, which are then lost. A UDP output cannot tell that nobody is listening, so the balancer does not reliably switch away from it: use TCP, HTTP or Redis outputs for failover.
 
 ## Logging Messages
 

@@ -132,6 +132,7 @@ module LogStashLogger
       # Not in @buffer_state, which drop_messages_on_flush_error replaces after
       # each failure
       @hold_off_until = nil
+      @failing = false
 
       reset_buffer
     end
@@ -217,12 +218,55 @@ module LogStashLogger
       # closed
       flush_timer_thread unless @flush_timer_thread
 
-      if @buffer_config[:autoflush]
-        buffer_flush(force: true, hold_off: true)
-      elsif buffer_full?
-        # The record that fills the buffer flushes it
-        make_room
+      buffer_send_received
+    end
+
+    # For a caller with other outputs to choose from: saves the event like
+    # buffer_receive, but returns false instead of waiting, dropping it or
+    # reporting a full buffer. Never sends, so it takes no lock that is held
+    # during a connect or a send; call buffer_send_offered after it.
+    #
+    # While the last flush failed, the flush timer tests the output with the
+    # items that wait here, and new ones are refused. If none waits, because the
+    # failed ones were dropped, one item is accepted for the next test.
+    # <code>:while_failing => true</code> accepts items as long as there is room.
+    #
+    # @return [bool] Is the event saved?
+    def buffer_offer(event, group=nil, while_failing: false)
+      buffer_after_fork
+      # Without a timer, for example after a close, nothing would end the
+      # failure or empty a full buffer
+      flush_timer_thread unless @flush_timer_thread&.alive?
+
+      @buffer_state[:pending_mutex].synchronize do
+        return false if buffer_refuses?(while_failing)
+        @buffer_state[:pending_items][group] << event
+        @buffer_state[:pending_count] += 1
       end
+      true
+    end
+
+    # Does what buffer_receive does once it has saved an item.
+    def buffer_send_offered
+      report_dropped_records
+      buffer_send_received
+    end
+
+    # Did the last flush fail? Cleared by a successful flush, a reset or a fork.
+    def buffer_failing?
+      @failing
+    end
+
+    # Does buffer_receive wait for room, instead of dropping the item?
+    def buffer_waits_when_full?
+      !@buffer_config[:drop_messages_on_full_buffer]
+    end
+
+    # One round of waiting for room in a full buffer.
+    def buffer_wait_for_room
+      report_full_buffer
+      sleep 0.1
+      make_room
     end
 
     # Put items back into the pending queue for the next flush, without
@@ -337,7 +381,7 @@ module LogStashLogger
             # Records the output put back to retry count as a failed flush,
             # so writers wait buffer_max_interval before trying again.
             state[:last_flush_error] = @flush_requeued ? Time.now : nil
-            @attempt_failed ? flush_failed(started) : @hold_off_until = nil
+            @attempt_failed ? flush_failed(started) : flush_succeeded
 
           rescue => e
             state[:last_flush_error] = Time.now
@@ -468,6 +512,7 @@ module LogStashLogger
         # buffer_receive meanwhile never sees no state at all.
         @buffer_state[:full_reported] = false if @buffer_state
         @hold_off_until = nil
+        @failing = false
         reset_buffer
       end
     end
@@ -482,6 +527,8 @@ module LogStashLogger
 
     def flush_timer_thread
       @flush_timer_mutex.synchronize do
+        # An error that is not a StandardError ends the timer
+        @flush_timer_thread = nil unless @flush_timer_thread&.alive?
         @flush_timer_thread ||=
           Thread.new do
             loop do
@@ -514,6 +561,20 @@ module LogStashLogger
       end
     end
 
+    def buffer_refuses?(while_failing)
+      return true if buffer_full?
+      @failing && !while_failing && @buffer_state[:pending_count] + @buffer_state[:outgoing_count] > 0
+    end
+
+    def buffer_send_received
+      if @buffer_config[:autoflush]
+        buffer_flush(force: true, hold_off: true)
+      elsif buffer_full?
+        # The record that fills the buffer flushes it
+        make_room
+      end
+    end
+
     # A writer that finds the buffer full flushes it itself, unless a flush is
     # already running or the last one failed recently (so a down collector does
     # not turn every log call into a connection attempt).
@@ -526,8 +587,14 @@ module LogStashLogger
     # Only the last attempt counts: a quick failure means that the collector
     # answers again, so it ends the hold-off
     def flush_failed(started)
+      @failing = true
       now = monotonic_time
       @hold_off_until = now - started >= SLOW_FAILURE ? now + @buffer_config[:max_interval] : nil
+    end
+
+    def flush_succeeded
+      @failing = false
+      @hold_off_until = nil
     end
 
     def holding_off?

@@ -63,18 +63,16 @@ module LogStashLogger
       end
 
       def write(message)
-        return if message.nil?
-        # Clients such as Redis and Kafka accept only Strings, and a buffered
-        # record must not change after it was logged
-        message = message.to_s if message.is_a?(LogStash::Event)
-        if @max_record_bytes
-          size = message.to_s.bytesize
-          if size > @max_record_bytes
-            log_warning("dropping a record of #{size} bytes: over max_record_bytes (#{@max_record_bytes})")
-            return
-          end
-        end
-        buffer_receive(message, @buffer_group)
+        message = prepare_record(message)
+        buffer_receive(message, @buffer_group) unless message.nil?
+      end
+
+      # Like #write, for a balancer: returns false if this output does not take
+      # the message now, so that it can go to another one. See
+      # Buffer#buffer_offer.
+      def offer(message, while_failing: false)
+        message = prepare_record(message)
+        message.nil? || buffer_offer(message, @buffer_group, while_failing: while_failing)
       end
 
       # Without arguments, flushes only when a batch is due: Rails calls this after every request.
@@ -178,6 +176,7 @@ module LogStashLogger
 
       def reset
         @hold_off_until = nil
+        @failing = false
         reset_buffer
         disconnect
       end
@@ -188,6 +187,22 @@ module LogStashLogger
       end
 
       private
+
+      # The record to buffer, or nil if there is none or it is too large
+      def prepare_record(message)
+        return if message.nil?
+        # Clients such as Redis and Kafka accept only Strings, and a buffered
+        # record must not change after it was logged
+        message = message.to_s if message.is_a?(LogStash::Event)
+        if @max_record_bytes
+          size = message.to_s.bytesize
+          if size > @max_record_bytes
+            log_warning("dropping a record of #{size} bytes: over max_record_bytes (#{@max_record_bytes})")
+            return
+          end
+        end
+        message
+      end
 
       # Called by #close and when the process exits, once everything is written.
       # Outputs whose connection needs more than a plain close to deliver what
