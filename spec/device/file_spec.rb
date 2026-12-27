@@ -126,6 +126,46 @@ describe LogStashLogger::Device::File do
       expect(::File.exist?("#{shift_file.path}.0")).to be(true)
     end
 
+    describe "the start of a file" do
+      let(:rotated_files) { ::Dir.glob("#{shift_file.path}*") }
+
+      def device(**opts)
+        LogStashLogger::Device.new(type: :file, path: shift_file.path, **opts)
+      end
+
+      # The file of a real app does not exist yet; an existing one got no header if it was not empty
+      before { ::File.delete(shift_file.path) }
+
+      { "size" => { shift_age: 3, shift_size: 50 }, "time" => { shift_age: 'daily' }, "suffix" => { shift_period_suffix: '%Y' } }.each do |name, opts|
+        it "is the first record, with rotation by #{name}" do
+          rotating = device(**opts)
+          rotating.write("{\"n\":1}\n")
+
+          expect(::File.read(shift_file.path)).to eq("{\"n\":1}\n")
+          rotating.close
+        end
+      end
+
+      it "is a record in every file after a rotation" do
+        logger = LogStashLogger.new(type: :file, path: shift_file.path, shift_age: 3, shift_size: 200)
+        4.times { |n| logger.info("record #{n}") }
+        logger.close
+
+        expect(rotated_files.size).to be > 1
+        lines = rotated_files.flat_map { |path| ::File.readlines(path) }
+        expect(lines).to all(start_with('{').and(end_with("}\n")))
+      end
+
+      # What is used with logger versions before 1.7.0
+      it "is a record with a log device that has no skip_header option" do
+        log_device = described_class::HeaderlessLogDevice.new(shift_file.path, shift_age: 3, shift_size: 5, binmode: true)
+        2.times { log_device.write("{\"n\":1}\n") }
+        log_device.close
+
+        expect(rotated_files.map { |path| ::File.read(path) }).to eq(["{\"n\":1}\n"] * 2)
+      end
+    end
+
     it "reopens the rotating file on #reset" do
       period_device.write("before\n")
       period_device.reset
