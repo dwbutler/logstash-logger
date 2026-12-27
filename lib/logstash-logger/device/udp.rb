@@ -4,9 +4,9 @@ module LogStashLogger
   module Device
     class UDP < Socket
       # Largest payload of one IPv4 UDP datagram, and the largest allowed value:
-      # 65,535 (IPv4 packet) - 20 (IPv4 header) - 8 (UDP header). The device's
-      # UDPSocket is IPv4. Hosts or collectors with a smaller limit (macOS
-      # allows 9216 bytes by default) need a lower :max_datagram_size.
+      # 65,535 (IPv4 packet) - 20 (IPv4 header) - 8 (UDP header). IPv6 allows a
+      # little more. Hosts or collectors with a smaller limit (macOS allows 9216
+      # bytes by default) need a lower :max_datagram_size.
       DEFAULT_MAX_DATAGRAM_SIZE = 65_507
       MIN_MAX_DATAGRAM_SIZE = 512
 
@@ -20,8 +20,7 @@ module LogStashLogger
       end
 
       def connect
-        @io = UDPSocket.new.tap do |socket|
-          socket.connect(@host, @port)
+        @io = connected_socket.tap do |socket|
           socket.sync = sync unless sync.nil?
         end
       end
@@ -38,6 +37,37 @@ module LogStashLogger
       end
 
       private
+
+      # IPv6 is only for hosts without an IPv4 address. UDP may not notice
+      # that nothing listens at an address, so a name with both kinds, such as
+      # localhost, keeps using IPv4. A lookup that failed only for now says
+      # nothing about the host's addresses, so it is left to the next retry.
+      def connected_socket
+        open_socket
+      rescue SocketError => e
+        raise if temporary_lookup_failure?(e)
+        begin
+          open_socket(::Socket::AF_INET6)
+        rescue SocketError
+          raise e
+        end
+      end
+
+      # IPv4 without an argument. Given AF_INET, a socket on JRuby accepts an
+      # IPv6 address and fails only when it is written to.
+      def open_socket(*family)
+        socket = UDPSocket.new(*family)
+        socket.connect(@host, @port)
+        socket
+      rescue StandardError
+        socket&.close
+        raise
+      end
+
+      # JRuby does not give the reason for a failed lookup
+      def temporary_lookup_failure?(error)
+        defined?(::Socket::EAI_AGAIN) && error.respond_to?(:error_code) && error.error_code == ::Socket::EAI_AGAIN
+      end
 
       # Sends the record, its placeholder, or the placeholder's notice alone,
       # moving to the next, smaller one each time the host rejects a datagram
