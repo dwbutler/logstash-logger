@@ -17,7 +17,7 @@ file_logger = LogStashLogger.new(type: :file, path: 'log/development.log', sync:
 unix_logger = LogStashLogger.new(type: :unix, path: '/tmp/sock')
 syslog_logger = LogStashLogger.new(type: :syslog)
 redis_logger = LogStashLogger.new(type: :redis)
-kafka_logger = LogStashLogger.new(type: :kafka)
+kafka_logger = LogStashLogger.new(type: :kafka, brokers: 'localhost:9092', topic: 'logstash-topic')
 stdout_logger = LogStashLogger.new(type: :stdout)
 stderr_logger = LogStashLogger.new(type: :stderr)
 io_logger = LogStashLogger.new(type: :io, io: io)
@@ -154,7 +154,7 @@ unix:///tmp/socket
 file:///path/to/file
 redis://localhost:6379
 rediss://localhost:6379
-kafka://localhost:9092
+kafka://localhost:9092/logstash-topic
 http://localhost:8080/path
 https://localhost:8080/path
 stdout:/
