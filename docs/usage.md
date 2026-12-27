@@ -182,7 +182,7 @@ redis://:password@localhost:6379
 rediss://user:password@redis.example.com:6379/2?timeout=5
 ```
 
-Percent-encode special characters in the user and password, for example `%40` for `@`, `%2F` for `/` and `%25` for `%`. `URI.encode_uri_component` does this. A `+` stays a plus sign. Leave the user empty to log in as the default user. A database number in the path wins over `db` in the query.
+Percent-encode special characters in the user and password, for example `%40` for `@`, `%2F` for `/` and `%25` for `%`. `URI.encode_uri_component` does this. A `+` stays a plus sign. Leave the user empty to log in as the default user. A database number in the path wins over `db` in the query, which is then ignored, even if it is not a number.
 
 `rediss://` connects over TLS, and nothing in the query turns that off. See [TLS with Redis](ssl.md#tls-with-redis).
 

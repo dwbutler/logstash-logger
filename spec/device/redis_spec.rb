@@ -254,6 +254,18 @@ describe LogStashLogger::Device::Redis do
         expect(Redis).to have_received(:new).with({ host: 'localhost', port: nil, db: 10 })
       end
 
+      ["redis://localhost/2?db=many", "redis://localhost/2?db=", "redis://localhost/2?db=5"].each do |uri|
+        it "uses the database in the path of #{uri}" do
+          connect(uri: uri)
+          expect(Redis).to have_received(:new).with({ host: 'localhost', port: nil, db: 2 })
+        end
+      end
+
+      it "rejects an invalid db if the path has no database" do
+        expect { connect(uri: "redis://localhost/?db=many") }
+          .to raise_error(ArgumentError, 'db must be a whole number: "many"')
+      end
+
       it "leaves nil and a list of delays as they are" do
         connect(host: HOST, timeout: nil, reconnect_attempts: [0, 0.5])
         expect(Redis).to have_received(:new).with({ host: HOST, timeout: nil, reconnect_attempts: [0, 0.5] })

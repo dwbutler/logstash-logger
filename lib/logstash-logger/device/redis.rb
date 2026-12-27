@@ -29,6 +29,8 @@ module LogStashLogger
         @list = opts.delete(:list) || DEFAULT_LIST
         @buffer_group = @list
 
+        # A database number in the path wins, so do not check the other one
+        opts.delete(:db) if opts[:path].to_s.match?(%r{\A/*\d})
         convert_numbers(opts)
         normalize_path(opts)
         translate_ssl_enable(opts)
