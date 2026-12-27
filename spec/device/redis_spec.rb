@@ -402,6 +402,12 @@ describe LogStashLogger::Device::Redis do
           expect(Redis).to have_received(:new).with({ host: 'localhost', port: 6379, **tls_params })
         end
       end
+
+      it "uses the URI's value and not a default of the options Hash" do
+        opts = Hash.new { |_, key| false if key == :ssl }
+        LogStashLogger::Device.new(opts.merge!(uri: "redis://localhost:6379?ssl=true")).connect
+        expect(Redis).to have_received(:new).with({ host: 'localhost', port: 6379, **tls_params })
+      end
     end
 
     context "with ssl_enable and a driver" do

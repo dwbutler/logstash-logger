@@ -125,10 +125,14 @@ module LogStashLogger
       def translate_ssl_enable(opts)
         ssl_enable = parse_boolean(opts.delete(:ssl_enable))
         # In a URI, ssl is a String. A true one means the same as ssl_enable, so
-        # it is removed here and set again below. A false one turns TLS off.
+        # it is cleared here and set again below. A false one turns TLS off.
         if opts[:ssl].is_a?(String)
-          ssl_enable = parse_boolean(opts.delete(:ssl))
-          opts[:ssl] = false unless ssl_enable
+          if parse_boolean(opts[:ssl])
+            ssl_enable = true
+            opts[:ssl] = nil # not deleted, so that a default of the Hash is not used
+          else
+            opts[:ssl] = false
+          end
         end
         return if !ssl_enable || opts[:ssl] == false
 
