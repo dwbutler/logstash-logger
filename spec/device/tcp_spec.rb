@@ -258,5 +258,15 @@ describe LogStashLogger::Device::TCP do
         }.to raise_error(ArgumentError, /connect_timeout must be a positive number of seconds/)
       end
     end
+
+    %i[connect_timeout write_timeout].each do |option|
+      it "rejects an infinite #{option}" do
+        ['1e309', Float::INFINITY].each do |value|
+          expect {
+            LogStashLogger::Device.new(type: :tcp, port: port, option => value)
+          }.to raise_error(ArgumentError, "#{option} must be a positive number of seconds or nil: #{value.inspect}")
+        end
+      end
+    end
   end
 end

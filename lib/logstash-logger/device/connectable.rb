@@ -245,6 +245,9 @@ module LogStashLogger
         return nil if value.nil?
         seconds = value.is_a?(String) ? Float(value) : value
         raise TypeError unless seconds.is_a?(Numeric) && seconds > 0
+        # Waiting forever for a running flush works, but some Ruby versions raise
+        # a RangeError when they connect or write with an infinite timeout
+        raise TypeError unless seconds.finite? || name == :final_flush_timeout
         seconds
       rescue TypeError, ArgumentError
         raise ArgumentError, "#{name} must be a positive number of seconds or nil: #{value.inspect}"
@@ -275,10 +278,10 @@ module LogStashLogger
       def parse_buffer_max_interval(value)
         return nil if !value || value.to_s.strip.empty?
         seconds = value.is_a?(String) ? Float(value) : value
-        raise TypeError unless seconds.is_a?(Numeric)
+        raise TypeError unless seconds.is_a?(Numeric) && seconds >= 0 && seconds.finite?
         seconds
       rescue TypeError, ArgumentError
-        raise ArgumentError, "buffer_max_interval must be a number of seconds: #{value.inspect}"
+        raise ArgumentError, "buffer_max_interval must be a finite number of seconds, 0 or more: #{value.inspect}"
       end
 
       public

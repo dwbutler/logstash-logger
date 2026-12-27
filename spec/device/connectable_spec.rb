@@ -148,9 +148,23 @@ describe LogStashLogger::Device::Connectable, 'buffer_max_interval' do
     [nil, '', ' '].each { |blank| expect(max_interval(device(blank))).to eq(5) }
   end
 
-  it 'rejects a value that is not a number' do
-    ['soon', '5s', [5]].each do |invalid|
-      expect { device(invalid) }.to raise_error(ArgumentError, "buffer_max_interval must be a number of seconds: #{invalid.inspect}")
+  ['soon', '5s', [5], '-0.01', -1, '1e309', Float::INFINITY, -Float::INFINITY, Float::NAN].each do |invalid|
+    it "rejects #{invalid.inspect}" do
+      expect { device(invalid) }
+        .to raise_error(ArgumentError, "buffer_max_interval must be a finite number of seconds, 0 or more: #{invalid.inspect}")
+    end
+  end
+
+  [0, '0'].each do |zero|
+    it "flushes on the timer when it is #{zero.inspect}" do
+      dev = device(zero)
+      dev.write('a')
+      wait_until(timeout: 2) { dev.lines.any? }
+
+      expect(dev.lines).to eq(['a'])
+      expect(dev.timer).to be_alive
+    ensure
+      dev&.close
     end
   end
 
