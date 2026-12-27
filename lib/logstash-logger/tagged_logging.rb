@@ -6,6 +6,10 @@ module LogStashLogger
       Thread.current[:logstash_logger_tags] ||= []
     end
 
+    def self.non_empty(tags)
+      tags.flatten.compact.reject { |t| t.respond_to?(:empty?) && t.empty? }
+    end
+
     # Without a block, returns a logger that adds the tags to every record. A
     # formatter without tag methods, such as one set with formatter=, logs
     # without tags here and in the methods below.
@@ -59,9 +63,7 @@ module LogStashLogger
       end
 
       def push_tags(*tags)
-        non_empty_tags = tags.flatten.compact.reject { |t| t.respond_to?(:empty?) && t.empty? }
-
-        non_empty_tags.tap do |new_tags|
+        TaggedLogging.non_empty(tags).tap do |new_tags|
           current_tags.concat new_tags
         end
       end
@@ -84,22 +86,34 @@ module LogStashLogger
     # library share the tags of the thread, so only one of them gets a new tag.
     module LoggerGroup
       # Returns the added tags, not one result per logger: Rails removes as many
-      # tags after a request as this returned.
+      # tags after a request as this returned. What the loggers return is not
+      # used, because a logger from elsewhere can return anything.
       def push_tags(*tags)
-        LoggerGroup.taggable_loggers(self).map { |logger| logger.push_tags(*tags) }.max_by(&:size) || []
+        loggers = LoggerGroup.taggable_loggers(self)
+        loggers.each { |logger| logger.push_tags(*tags) }
+        loggers.empty? ? [] : TaggedLogging.non_empty(tags)
       end
 
       def pop_tags(count = 1)
-        LoggerGroup.taggable_loggers(self).each { |logger| logger.pop_tags(count) }
+        LoggerGroup.taggable_loggers(self).each { |logger| logger.pop_tags(count) if logger.respond_to?(:pop_tags) }
       end
 
       # One logger for each list of tags
       def self.taggable_loggers(group)
         taggable = members(group).select { |logger| logger.respond_to?(:push_tags) }
-        taggable.uniq do |logger|
-          formatter = logger.formatter
-          formatter.respond_to?(:current_tags) ? formatter.current_tags.object_id : logger.object_id
-        end
+        taggable.uniq { |logger| tag_list(logger).__id__ }
+      end
+
+      # Only these two kinds of loggers are known to keep their tags in the
+      # formatter. Any other logger, which may not even have a formatter, counts
+      # as one with a list of its own.
+      def self.tag_list(logger)
+        return logger unless logger.is_a?(TaggedLogging) ||
+          (defined?(::ActiveSupport::TaggedLogging) && logger.is_a?(::ActiveSupport::TaggedLogging))
+
+        formatter = logger.formatter
+        tags = formatter.current_tags if formatter.respond_to?(:current_tags)
+        tags.is_a?(Array) ? tags : logger
       end
 
       def self.members(logger)
@@ -114,7 +128,7 @@ module LogStashLogger
       def self.broadcast_logger
         defined?(::ActiveSupport::BroadcastLogger) ? ::ActiveSupport::BroadcastLogger : ->(_logger) { false }
       end
-      private_class_method :members, :broadcast_logger
+      private_class_method :tag_list, :members, :broadcast_logger
     end
 
     # Extends a formatter to keep its tags in itself instead of in the thread

@@ -5,6 +5,7 @@ require 'logstash-logger'
 require 'logstash-logger/railtie'
 require 'rails/rack/silence_request'
 require 'redis'
+require 'delegate'
 require_relative 'support/http_collector'
 
 module Test
@@ -502,6 +503,104 @@ describe LogStashLogger do
                                  "outer middleware rescue" => outer, "after the request" => around_request)
             end
           end
+        end
+      end
+
+      # The counting must not break a request that works without this gem
+      describe "with unusual loggers" do
+        # Has tags like Rails' loggers do, but only the methods that a
+        # BroadcastLogger needs, so no formatter
+        let(:foreign_class) do
+          Class.new do
+            attr_reader :tags, :tags_at_info
+
+            def initialize(&result)
+              @tags = []
+              @result = result || ->(_logger, pushed) { pushed }
+            end
+
+            def push_tags(*pushed)
+              @tags.concat(pushed)
+              @result.call(self, pushed)
+            end
+
+            def info(*) = @tags_at_info = @tags.dup
+            def level = 0
+            %i[debug? info? warn? error? fatal?].each { |name| define_method(name) { true } }
+            %i[debug warn error fatal unknown add << level= formatter=].each { |name| define_method(name) { |*| true } }
+          end
+        end
+        let(:foreign_with_pop) { Class.new(foreign_class) { def pop_tags(count = 1) = @tags.pop(count) } }
+
+        def expect_right_tags(*loggers, foreign: loggers.last)
+          loggers.first.tagged("outer") do
+            expect(request(*loggers).status).to eq(200)
+            expect(tags_left).to eq(["outer"])
+          end
+          expect(logged_tags).to eq([["Started", ["outer", *tags]], ["in", ["outer", *tags]]])
+          expect(foreign.tags_at_info).to eq(tags)
+        end
+
+        {
+          "the added tags" => nil, "nil" => ->(*) { nil }, "itself" => ->(logger, _) { logger },
+          "a number" => ->(_, pushed) { pushed.size }, "all of its tags" => ->(logger, _) { logger.tags + ["older"] * 5 }
+        }.each do |name, result|
+          it "works next to a logger without a formatter whose push_tags returns #{name}" do
+            foreign = foreign_with_pop.new(&result)
+            expect_right_tags(new_logger, foreign)
+
+            expect(foreign.tags).to be_empty
+          end
+        end
+
+        it "works next to a logger without pop_tags" do
+          expect_right_tags(new_logger, foreign_class.new)
+        end
+
+        it "works with such a logger in a multi_logger" do
+          foreign = foreign_with_pop.new { nil }
+          multi_logger = LogStashLogger::MultiLogger.new([new_logger, foreign])
+          expect_right_tags(multi_logger, foreign: foreign)
+        end
+
+        it "adds the tags to a logger with tags of its own that uses our formatter" do
+          ours = new_logger
+          foreign = foreign_with_pop.new
+          foreign.define_singleton_method(:formatter) { ours.formatter }
+          expect_right_tags(ours, foreign)
+        end
+
+        it "adds the tags to each of two formatters whose current_tags is not an Array" do
+          formatters = Array.new(2) do
+            Class.new(foreign_with_pop) { def call(*, message) = "#{message} #{tags}\n"; def current_tags = nil }.new
+          end
+          loggers = formatters.map { |formatter| new_logger.tap { |logger| logger.formatter = formatter } }
+          expect(request(*loggers).status).to eq(200)
+
+          expect(io.string.lines.last(2)).to eq(["in the request #{tags}\n"] * 2)
+        end
+
+        it "leaves a frozen BroadcastLogger as it is" do
+          allow(ActiveSupport::BroadcastLogger).to receive(:new).and_wrap_original { |new, *loggers| new.call(*loggers).freeze }
+          expect(request(new_logger, new_logger).status).to eq(200)
+          expect(tags_left).to be_empty
+        end
+
+        it "leaves the push_tags that an app gave its BroadcastLogger" do
+          own = Module.new do
+            def push_tags(*tags) = broadcasts.map { |logger| logger.push_tags("own", *tags) }.first
+          end
+          allow(ActiveSupport::BroadcastLogger).to receive(:new).and_wrap_original { |new, *loggers| new.call(*loggers).extend(own) }
+          request(new_logger)
+
+          expect(logged_tags.last).to eq(["in", ["own", *tags]])
+          expect(tags_left).to be_empty
+        end
+
+        it "works with a Rails.logger that only delegates to a BroadcastLogger" do
+          allow(ActiveSupport::BroadcastLogger).to receive(:new).and_wrap_original { |new, *loggers| SimpleDelegator.new(new.call(*loggers)) }
+          expect(request(new_logger, new_logger).status).to eq(200)
+          expect(tags_left).to be_empty
         end
       end
 

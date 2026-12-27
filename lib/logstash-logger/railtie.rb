@@ -62,10 +62,11 @@ module LogStashLogger
 
     # push_tags on a BroadcastLogger returns one result per logger, and Rails
     # takes their number for the number of tags to remove after the request.
-    # Checked for each request, because an app can replace Rails.logger.
+    # Checked for each request, because an app can replace Rails.logger. One that
+    # is frozen or already has its own push_tags is left as it is.
     def self.count_tags_once(logger)
-      return unless logger.is_a?(::ActiveSupport::BroadcastLogger)
-      return if logger.is_a?(TaggedLogging::LoggerGroup) || logger.class.method_defined?(:push_tags)
+      return unless ::ActiveSupport::BroadcastLogger === logger
+      return if logger.frozen? || logger.singleton_class.method_defined?(:push_tags)
 
       logger.extend(TaggedLogging::LoggerGroup)
     end
