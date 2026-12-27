@@ -55,6 +55,24 @@ module E2E
     compare
   end
 
+  # Again nothing else sends: the timer is an hour away and the app keeps running
+  Scenario.define 'force-flush', 'logger.flush(force: true): the records arrive at once, and the logger stays open and keeps working',
+    outputs: NETWORK do
+    start_collector
+    start_app(boot_records: 0, logstash: { buffer_max_interval: 3600 })
+    2.times do
+      request_every_worker(50, force_flush: true)
+      wait_for_records(app.logged.reject { |record| record.pid == app.pid }.map(&:id)) # the parent does not flush
+    end
+
+    request_every_worker(50)
+    app.stop
+    compare
+    next if output == 'http' # which uses a connection for each request
+    connections = collector.received.select(&:id).map(&:connection).uniq
+    expect(connections.size == app.workers + 1, "#{app.workers} workers and their parent needed #{connections.size} connections")
+  end
+
   Scenario.define 'phased-restart', 'SIGUSR1 under load: the workers are replaced one by one, nothing is lost or repeated',
     outputs: NETWORK do
     start_collector

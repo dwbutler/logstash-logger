@@ -42,6 +42,7 @@ end
 class RecordsController < ActionController::API
   def create
     id = E2E.log('request', bytes: params.fetch(:bytes).to_i)
+    Rails.logger.flush(force: true) if params[:force_flush]
     render json: { id: id, pid: Process.pid }
   end
 end

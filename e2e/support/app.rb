@@ -50,11 +50,12 @@ module E2E
     # if +may_drop+ and Puma closed the connection without an answer. A Puma
     # worker that stops does that to a connection it has not read from yet, so
     # this can happen during a restart. The app never sees such a request.
-    def request(bytes: 200, limit: LIMIT, may_drop: false)
+    # With +force_flush+, the app calls logger.flush(force: true) before it answers.
+    def request(bytes: 200, limit: LIMIT, may_drop: false, force_flush: false)
       http = Net::HTTP.new('127.0.0.1', @port)
       http.open_timeout = http.read_timeout = limit
       http.max_retries = 0
-      response = http.post('/records', "bytes=#{bytes}")
+      response = http.post('/records', "bytes=#{bytes}#{'&force_flush=1' if force_flush}")
       raise Failure, "A request got status #{response.code}" unless response.code == '200'
       JSON.parse(response.body)['pid']
     rescue SystemCallError, IOError, Timeout::Error => e
@@ -68,12 +69,13 @@ module E2E
       pids = []
       lock = Mutex.new
       deadline = E2E.now + time_limit
+      step = caller_locations.find { |location| location.path.end_with?('scenarios.rb') }
       done = -> { lock.synchronize { pids.size >= count && (enough.nil? || enough.call(pids.uniq)) } }
       Array.new(threads) do
         Thread.new do
           Thread.current.report_on_exception = false # join raises it
           until done.call
-            raise Failure, "Sent #{pids.size} requests in #{time_limit} seconds, still waiting" if E2E.now > deadline
+            raise Failure, still_waiting(step, pids.tally, time_limit) if E2E.now > deadline
             pid = request(**options)
             lock.synchronize { pids << pid } if pid
           end
@@ -144,6 +146,11 @@ module E2E
     end
 
     private
+
+    def still_waiting(step, answers, time_limit)
+      by_worker = booted.map { |pid| "worker #{pid} answered #{answers.fetch(pid, 0)}" }.join(', ')
+      "Sent #{answers.values.sum} requests in #{time_limit} seconds, still waiting at #{step}: #{by_worker}"
+    end
 
     def spawn_app(*arguments)
       @pid = Process.spawn(@env, RbConfig.ruby, *arguments, pgroup: true, in: File::NULL, %i[out err] => [@log, 'a'])
