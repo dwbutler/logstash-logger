@@ -122,12 +122,13 @@ module LogStashLogger
 
       # The client's own option is ssl, which wins when both are set. A false
       # ssl_enable is only removed, so that a rediss:// url still uses TLS.
-      # In a URI, ssl is a String, and a true one means the same as ssl_enable.
       def translate_ssl_enable(opts)
         ssl_enable = parse_boolean(opts.delete(:ssl_enable))
+        # In a URI, ssl is a String. A true one means the same as ssl_enable, so
+        # it is removed here and set again below. A false one turns TLS off.
         if opts[:ssl].is_a?(String)
-          ssl_enable = parse_boolean(opts[:ssl])
-          opts[:ssl] = ssl_enable ? nil : false
+          ssl_enable = parse_boolean(opts.delete(:ssl))
+          opts[:ssl] = false unless ssl_enable
         end
         return if !ssl_enable || opts[:ssl] == false
 
