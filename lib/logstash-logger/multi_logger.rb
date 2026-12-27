@@ -195,6 +195,17 @@ module LogStashLogger
       end
     end
 
+    # Ruby's Logger has this method, so method_missing does not pass it on. An
+    # argument is ignored, because the loggers cannot all switch to one file.
+    def reopen(logdev = nil, *, **)
+      return self if logdev
+
+      @loggers.each do |logger|
+        logger.reopen if logger.respond_to?(:reopen)
+      end
+      self
+    end
+
     def close
       @loggers.each do |logger|
         logger.close if logger.respond_to?(:close)

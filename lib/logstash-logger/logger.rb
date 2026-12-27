@@ -27,6 +27,18 @@ module LogStashLogger
       def reset
         @device.reset if @device.respond_to?(:reset)
       end
+
+      # Opens the files of file outputs again, for example after logrotate has
+      # moved them. With a file or IO as argument, Ruby's Logger switches to it
+      # and no longer uses the device. The lock keeps other threads from
+      # writing to a closed file.
+      def reopen(logdev = nil, *args, **options)
+        super if defined?(super)
+        if @device.respond_to?(:reopen) && @device.equal?(@logdev&.dev)
+          @logdev.synchronize { @device.reopen }
+        end
+        self
+      end
     end
   end
 
