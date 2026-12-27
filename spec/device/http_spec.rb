@@ -1,10 +1,11 @@
 require 'logstash-logger'
+require_relative '../support/http_connection'
 
 describe LogStashLogger::Device::HTTP do
   include_context 'device'
 
   it "Post event to HTTP" do
-    expect(Net::HTTP).to receive(:post).and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
+    expect(http_connection).to receive(:post).and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
     http_device.write('test')
   end
 
@@ -14,7 +15,7 @@ describe LogStashLogger::Device::HTTP do
 
     it "sends a JSON array by default" do
       device = LogStashLogger::Device.new(type: :http, url: url, sync: true)
-      expect(Net::HTTP).to receive(:post)
+      expect(http_connection).to receive(:post)
         .with(URI(url), "[{\"a\":1}\n,{\"b\":2}]", anything)
         .and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
       device.write_batch(messages)
@@ -22,7 +23,7 @@ describe LogStashLogger::Device::HTTP do
 
     it "sends a JSON array with format: :json_array" do
       device = LogStashLogger::Device.new(type: :http, url: url, sync: true, format: :json_array)
-      expect(Net::HTTP).to receive(:post)
+      expect(http_connection).to receive(:post)
         .with(URI(url), "[{\"a\":1}\n,{\"b\":2}]", anything)
         .and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
       device.write_batch(messages)
@@ -30,7 +31,7 @@ describe LogStashLogger::Device::HTTP do
 
     it "sends newline-delimited JSON with format: :ndjson" do
       device = LogStashLogger::Device.new(type: :http, url: url, sync: true, format: :ndjson)
-      expect(Net::HTTP).to receive(:post)
+      expect(http_connection).to receive(:post)
         .with(URI(url), "{\"a\":1}\n{\"b\":2}\n", anything)
         .and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
       device.write_batch(messages)
@@ -38,7 +39,7 @@ describe LogStashLogger::Device::HTTP do
 
     it "accepts the format as a string" do
       device = LogStashLogger::Device.new(type: :http, url: url, sync: true, format: "ndjson")
-      expect(Net::HTTP).to receive(:post)
+      expect(http_connection).to receive(:post)
         .with(URI(url), "{\"a\":1}\n{\"b\":2}\n", anything)
         .and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
       device.write_batch(messages)
@@ -55,7 +56,7 @@ describe LogStashLogger::Device::HTTP do
     let(:url) { 'http://localhost' }
 
     def expect_content_type(type)
-      expect(Net::HTTP).to receive(:post)
+      expect(http_connection).to receive(:post)
         .with(anything, anything, {"Content-Type" => type})
         .and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
     end
@@ -81,24 +82,24 @@ describe LogStashLogger::Device::HTTP do
 
   it "sends custom headers along with the Content-Type" do
     device = LogStashLogger::Device.new(type: :http, url: 'http://localhost', sync: true, headers: { "Authorization" => "Bearer secret" })
-    expect(Net::HTTP).to receive(:post)
+    expect(http_connection).to receive(:post)
       .with(anything, anything, { "Content-Type" => "application/json", "Authorization" => "Bearer secret" })
       .and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
     device.write_batch(["{}"])
   end
 
   it "does not raise on a successful response" do
-    allow(Net::HTTP).to receive(:post).and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
+    allow(http_connection).to receive(:post).and_return(Net::HTTPOK.new('1.1', '200', 'OK'))
     expect { http_device.write_batch(['test']) }.not_to raise_error
   end
 
   it "raises on an error response" do
-    allow(Net::HTTP).to receive(:post).and_return(Net::HTTPInternalServerError.new('1.1', '500', 'Internal Server Error'))
+    allow(http_connection).to receive(:post).and_return(Net::HTTPInternalServerError.new('1.1', '500', 'Internal Server Error'))
     expect { http_device.write_batch(['test']) }.to raise_error(RuntimeError, "HTTP log upload failed: 500 Internal Server Error")
   end
 
   it "raises on a client error response" do
-    allow(Net::HTTP).to receive(:post).and_return(Net::HTTPUnauthorized.new('1.1', '401', 'Unauthorized'))
+    allow(http_connection).to receive(:post).and_return(Net::HTTPUnauthorized.new('1.1', '401', 'Unauthorized'))
     expect { http_device.write_batch(['test']) }.to raise_error(RuntimeError, /401 Unauthorized/)
   end
 end
@@ -131,21 +132,21 @@ describe LogStashLogger::Device::HTTP, 'errors reported to error_logger' do
 
   [SocketError.new('unknown host'), Net::OpenTimeout.new('too slow'), OpenSSL::SSL::SSLError.new('untrusted')].each do |error|
     it "reports and raises #{error.class}" do
-      allow(Net::HTTP).to receive(:post).and_raise(error)
+      allow(http_connection).to receive(:post).and_raise(error)
       expect { device.write_batch(['{}']) }.to raise_error(error)
       expect(errors).to match([include("#{error.class} - #{error.message}")])
     end
   end
 
   it 'reports an error status once' do
-    allow(Net::HTTP).to receive(:post).and_return(Net::HTTPServiceUnavailable.new('1.1', '503', 'Unavailable'))
+    allow(http_connection).to receive(:post).and_return(Net::HTTPServiceUnavailable.new('1.1', '503', 'Unavailable'))
     expect { device.write_batch(['{}']) }.to raise_error(RuntimeError)
     expect(errors).to match([include('RuntimeError - HTTP log upload failed: 503 Unavailable')])
   end
 
   it 'reports a connection error once while sending the records of a rejected batch one at a time' do
     responses = [Net::HTTPBadRequest.new('1.1', '400', 'Bad Request'), Errno::ECONNRESET.new]
-    allow(Net::HTTP).to receive(:post) { responses.shift.then { |r| r.is_a?(Exception) ? raise(r) : r } }
+    allow(http_connection).to receive(:post) { responses.shift.then { |r| r.is_a?(Exception) ? raise(r) : r } }
     expect { device.write_batch(['a', 'b']) }.to raise_error(Errno::ECONNRESET)
     expect(errors).to match([include('Errno::ECONNRESET')])
   end
@@ -185,7 +186,7 @@ describe LogStashLogger::Device::HTTP, 'records the collector rejects' do
   # Stubs the HTTP endpoint: any request containing a "BAD" record gets the
   # given error status, and every other request succeeds and is recorded.
   def stub_endpoint_rejecting_bad_records(status:, message:)
-    allow(Net::HTTP).to receive(:post) do |_url, body, _headers|
+    allow(http_connection).to receive(:post) do |_url, body, _headers|
       if body.include?('BAD')
         klass = Net::HTTPResponse::CODE_TO_OBJ[status]
         klass.new('1.1', status, message)
@@ -237,7 +238,7 @@ describe LogStashLogger::Device::HTTP, 'records the collector rejects' do
 
   it 'raises if a record sent on its own hits a retryable error' do
     calls = 0
-    allow(Net::HTTP).to receive(:post) do
+    allow(http_connection).to receive(:post) do
       calls += 1
       calls == 1 ? Net::HTTPRequestEntityTooLarge.new('1.1', '413', 'Too Large') : Net::HTTPServiceUnavailable.new('1.1', '503', 'Unavailable')
     end
@@ -245,7 +246,7 @@ describe LogStashLogger::Device::HTTP, 'records the collector rejects' do
   end
 
   it 'sends records that are not Strings as text' do
-    allow(Net::HTTP).to receive(:post) { |_u, body, _h| sent << body; Net::HTTPOK.new('1.1', '200', 'OK') }
+    allow(http_connection).to receive(:post) { |_u, body, _h| sent << body; Net::HTTPOK.new('1.1', '200', 'OK') }
     device(format: :ndjson).write_batch([123, '{"a":1}'])
     expect(sent).to eq(["123\n{\"a\":1}\n"])
   end

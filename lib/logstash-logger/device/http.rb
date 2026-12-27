@@ -16,6 +16,9 @@ module LogStashLogger
 
       DEFAULT_FORMAT = :json_array
 
+      # In seconds, for each request. Net::HTTP's own default is 60.
+      DEFAULT_TIMEOUT = 5
+
       # Statuses that reject the content of the request. Sending the same
       # records again can never succeed, so the rejected records are found and
       # dropped. Every other error status is retried.
@@ -26,6 +29,8 @@ module LogStashLogger
         422, # Unprocessable Content: the body is well-formed but cannot be processed
       ].freeze
 
+      attr_reader :connect_timeout, :write_timeout, :read_timeout
+
       def initialize(opts)
         super
         @url = parse_url(opts[:url])
@@ -34,6 +39,9 @@ module LogStashLogger
           raise ArgumentError, "Unknown HTTP body format: #{@format.inspect} (expected one of #{FORMATS.keys.map(&:inspect).join(', ')})"
         end
         @headers = {"Content-Type" => opts[:content_type] || FORMATS[@format]}.merge(opts[:headers] || {})
+        @connect_timeout = parse_timeout(:connect_timeout, opts.fetch(:connect_timeout, DEFAULT_TIMEOUT))
+        @write_timeout = parse_timeout(:write_timeout, opts.fetch(:write_timeout, DEFAULT_TIMEOUT))
+        @read_timeout = parse_timeout(:read_timeout, opts.fetch(:read_timeout, DEFAULT_TIMEOUT))
       end
 
       def connect
@@ -72,7 +80,11 @@ module LogStashLogger
 
       def post(messages)
         body = @format == :ndjson ? ndjson_body(messages) : json_array_body(messages)
-        Net::HTTP.post @url, body, @headers
+        # open_timeout covers connecting, and then the TLS handshake
+        Net::HTTP.start(@url.hostname, @url.port, use_ssl: @url.scheme == 'https', open_timeout: @connect_timeout,
+                        write_timeout: @write_timeout, read_timeout: @read_timeout) do |http|
+          http.post(@url, body, @headers)
+        end
       end
 
       # The collector rejected the content of the batch. Send the records one

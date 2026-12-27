@@ -14,6 +14,7 @@ module LogStashLogger
       sync buffer_max_items buffer_max_interval buffer_flush_at_exit
       drop_messages_on_flush_error drop_messages_on_full_buffer
       final_flush_timeout max_record_bytes format content_type
+      connect_timeout write_timeout read_timeout
     ].freeze
 
     autoload :Base, 'logstash-logger/device/base'

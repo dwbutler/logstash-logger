@@ -13,9 +13,9 @@ class HTTPCollector
 
   attr_reader :port
 
-  # Give a certificate and its key to serve HTTPS
-  def initialize(cert: nil, key: nil)
-    @tcp = TCPServer.new('127.0.0.1', 0)
+  # Give a certificate and its key to serve HTTPS, or a server that already listens
+  def initialize(cert: nil, key: nil, server: TCPServer.new('127.0.0.1', 0))
+    @tcp = server
     @port = @tcp.addr[1]
     @requests = Queue.new
     @server = cert ? tls_server(cert, key) : @tcp

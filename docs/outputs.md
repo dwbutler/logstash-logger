@@ -45,6 +45,22 @@ of it on the old one.
 
 When the logger is closed or the process exits, a TCP output tells the collector that no more records will come, and waits for it to end the connection too. This keeps records that the collector has not read yet from being lost. A collector that keeps up answers at once. For one that is behind, the output waits at most one second, or `write_timeout` if that is shorter, in addition to the timeouts above and `final_flush_timeout`. Only if a TLS 1.3 collector has not sent its session tickets yet, which it normally does right after the handshake, can the wait last up to `write_timeout` (5 seconds if that is `nil`).
 
+An HTTP output has these limits for each request, all 5 seconds by default:
+
+* `connect_timeout` - Connecting. With `https`, the TLS handshake that follows gets the same time again.
+* `write_timeout` - Sending. The limit is for the time without progress, so a large batch may take longer if the collector keeps reading.
+* `read_timeout` - Waiting for the answer. This limit is also for the time without progress.
+
+Each can be set to `nil` for no limit. They can be Strings, such as values from `ENV`, and can be set in the query of a [URI](usage.md#http-uris).
+
+If sending or waiting for the answer times out, the output cannot know whether the collector got the batch, so it sends the batch again later. A collector that needs more than 5 seconds to answer can therefore receive the same records several times. If yours is that slow, raise `read_timeout`:
+
+```ruby
+LogStashLogger.new(type: :http, url: 'https://logs.example.com/ingest', read_timeout: 30)
+```
+
+A higher limit also lets a collector that does not answer hold up a log call, `close` and the exit of the process for longer.
+
 ## HTTP
 
 Supports rudimentary writes (buffered, non-persistent connections) to the [Logstash HTTP Input](https://www.elastic.co/guide/en/logstash/current/plugins-inputs-http.html):
@@ -63,7 +79,7 @@ LogStashLogger.new \
   url: 'http://localhost:8080'
 ```
 
-A batch that gets an error status is retried on the next flush. If the collector rejects the content
+A batch that gets an error status, or no answer within `read_timeout` seconds (see [Timeouts](#timeouts)), is retried on the next flush. If the collector rejects the content
 (400, 413, 415 or 422), the records are sent one at a time and only the rejected ones are dropped.
 See [Records that can never be delivered](buffering.md#records-that-can-never-be-delivered).
 

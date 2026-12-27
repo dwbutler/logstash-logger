@@ -194,7 +194,7 @@ An `http://` or `https://` URI selects the [HTTP output](outputs.md#http), and `
 https://logs.example.com/ingest?token=TOKEN&format=ndjson&buffer_max_items=100
 ```
 
-These options can be set in the query, and are not sent to the collector: `format`, `content_type`, `sync`, `buffer_max_items`, `buffer_max_interval`, `buffer_flush_at_exit`, `drop_messages_on_flush_error`, `drop_messages_on_full_buffer`, `final_flush_timeout` and `max_record_bytes`. For `sync`, `buffer_flush_at_exit` and the `drop_messages_on_` options, `false` in any letter case turns the option off, and any other value turns it on.
+These options can be set in the query, and are not sent to the collector: `format`, `content_type`, `sync`, `buffer_max_items`, `buffer_max_interval`, `buffer_flush_at_exit`, `drop_messages_on_flush_error`, `drop_messages_on_full_buffer`, `final_flush_timeout`, `max_record_bytes`, `connect_timeout`, `write_timeout` and `read_timeout`. For `sync`, `buffer_flush_at_exit` and the `drop_messages_on_` options, `false` in any letter case turns the option off, and any other value turns it on.
 
 Every other parameter stays in the URL exactly as written, such as `token` above. That includes the names of other options, such as `type`, `host`, `url` or `ssl_enable`, so nothing in the query can change where records are sent or turn off TLS. If your collector has a parameter with the same name as one of the options above, such as `format`, use `type: :http` with `url` instead, which sends the whole query to the collector.
 
