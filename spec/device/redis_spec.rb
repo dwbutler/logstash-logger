@@ -261,13 +261,14 @@ describe LogStashLogger::Device::Redis do
         end
       end
 
-      ["", "/", "//"].each do |path|
+      ["", "/", "//", "/abc"].each do |path|
         it "uses the other db if the path is #{path.inspect}" do
           expected = { host: 'localhost', port: nil, db: 5 }
           connect(uri: "redis://localhost#{path}?db=5")
           connect(uri: "redis://localhost#{path}", db: 5)
           expect(Redis).to have_received(:new).with(expected).twice
 
+          stub_const('JOpenSSL::VERSION', '0.19.0')
           connect(uri: "rediss://localhost#{path}?db=5")
           expect(Redis).to have_received(:new).with(hash_including(expected.merge(ssl: true)))
         end
@@ -278,10 +279,17 @@ describe LogStashLogger::Device::Redis do
         end
       end
 
-      it "uses database 0 for a path of / without any db" do
-        connect(uri: "redis://localhost/")
-        connect(uri: "redis://localhost/", db: nil)
-        expect(Redis).to have_received(:new).with({ host: 'localhost', port: nil, db: 0 }).twice
+      ["/", "//", "/abc"].each do |path|
+        it "uses database 0 if the path is #{path.inspect} and there is no other db" do
+          connect(uri: "redis://localhost#{path}")
+          connect(uri: "redis://localhost#{path}", db: nil)
+          expect(Redis).to have_received(:new).with({ host: 'localhost', port: nil, db: 0 }).twice
+        end
+      end
+
+      it "uses the number that the path starts with" do
+        connect(uri: "redis://localhost/2abc?db=5")
+        expect(Redis).to have_received(:new).with({ host: 'localhost', port: nil, db: 2 })
       end
 
       it "leaves nil and a list of delays as they are" do

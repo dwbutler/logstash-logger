@@ -29,10 +29,9 @@ module LogStashLogger
         @list = opts.delete(:list) || DEFAULT_LIST
         @buffer_group = @list
 
-        # A database number in the path wins, so do not check the other one
-        opts.delete(:db) if opts[:path].to_s.match?(%r{\A/*\d})
-        convert_numbers(opts)
+        # First, so that a db that the path overrides is not checked
         normalize_path(opts)
+        convert_numbers(opts)
         translate_ssl_enable(opts)
         delete_unknown_keywords(opts)
 
@@ -113,15 +112,17 @@ module LogStashLogger
         raise ArgumentError, "#{name} must be #{expected}: #{value.inspect}"
       end
 
+      # Only a number in the path chooses the database. With any other path, such
+      # as a lone slash, db applies, or else database 0.
       def normalize_path(opts)
         path = opts.delete(:path)
         return if path.nil? || path.empty?
 
         database = path.delete("/")
-        if database.empty?
-          opts[:db] ||= 0
-        else
+        if database.match?(/\A[+-]?\d/)
           opts[:db] = database.to_i
+        else
+          opts[:db] ||= 0
         end
       end
 
