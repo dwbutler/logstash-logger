@@ -1,3 +1,8 @@
+## 2.0.1
+
+### Bug Fixes
+- The gem loads on Ruby 4.0 in apps that use Bundler without Rails or another gem that brings in `logger`. Before, `require 'logstash-logger'` failed with `cannot load such file -- logger (LoadError)`, because Ruby 4.0 no longer includes `logger` as a default gem. It is now a dependency of this gem, so if you added `gem 'logger'` to your Gemfile only to work around this, you can remove it. [#232](https://github.com/dwbutler/logstash-logger/pull/232)
+
 ## 2.0.0
 
 This release is about not losing logs and not blocking the application: a slow or unreachable collector, a full buffer, a forked process or one failing output now does much less damage. Read Breaking Changes before upgrading if you log JSON strings or Hashes with their own `severity` or `@timestamp`, set options in a URI, use the Redis or HTTP output, a `balancer` or a `multi_logger`, call `Process.daemon`, or silence `Rails.logger`. The full-buffer changes affect every network output, and the new timeouts affect TCP and Unix sockets.

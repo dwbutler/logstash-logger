@@ -31,6 +31,8 @@ Or install it yourself as:
 
     $ gem install logstash-logger
 
+The Redis, Kafka, Kinesis, Firehose and syslog outputs need another gem. See [Outputs That Need Another Gem](docs/usage.md#outputs-that-need-another-gem).
+
 ## Ruby Compatibility
 
 Verified to work with:

@@ -19,6 +19,8 @@ Gem::Specification.new do |gem|
   gem.require_paths = ["lib"]
 
   gem.add_runtime_dependency 'logstash-event', '~> 1.2'
+  # Not a default gem since Ruby 4.0. The same minimum as Active Support 8, and no maximum.
+  gem.add_runtime_dependency 'logger', '>= 1.4.2'
 
   gem.add_development_dependency 'rails'
   gem.add_development_dependency 'redis'
