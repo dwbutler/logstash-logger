@@ -32,7 +32,7 @@ module LogStashLogger
       logger_options.merge!(parsed_uri_options)
     end
 
-    if logger_options.type == :file
+    if logger_options.type.to_s == 'file'
       logger_options.path ||= app.config.paths["log"].first
     end
 
