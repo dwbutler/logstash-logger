@@ -168,6 +168,8 @@ Pass the URI into your logstash logger like so:
 logger = LogStashLogger.new(uri: ENV['LOGSTASH_URI'])
 ```
 
+An IPv6 address needs brackets in a URI, for example `tcp://[::1]:5229`, and none in the `host` option: `host: '::1'`. The UDP output uses IPv6 only if the host has no IPv4 address, so for a name with both, such as `localhost`, the collector must listen on IPv4. On JRuby, checking a TLS certificate for an IPv6 address requires jruby-openssl 0.19.0 or later, which is included in JRuby 10.1.
+
 When the same option is set in more than one place, the query of the URI wins over the rest of the URI, and the URI wins over the other options.
 
 ### Redis URIs

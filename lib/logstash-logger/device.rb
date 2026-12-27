@@ -57,7 +57,8 @@ module LogStashLogger
         parsed = parse_uri(uri)
         return parse_http_uri(parsed) if %w[http https].include?(parsed.scheme)
 
-        options = {type: parsed.scheme, host: parsed.host, port: parsed.port, path: parsed.path}
+        # hostname is the host without the brackets around an IPv6 address
+        options = {type: parsed.scheme, host: parsed.hostname, port: parsed.port, path: parsed.path}
           .merge(parse_uri_query(parsed.query))
         options.merge!(REDISS_OPTIONS) if parsed.scheme == 'rediss'
         options[:type] == 'redis' ? parse_uri_credentials(parsed).merge(options) : options
