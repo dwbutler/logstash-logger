@@ -57,6 +57,40 @@ describe LogStashLogger do
         end
       end
 
+      # A type read from the environment is a String
+      context "when configured with a file and no path" do
+        let(:log_file) { Tempfile.new('rails-log') }
+
+        before { allow(app.config.paths["log"]).to receive(:first).and_return(log_file.path) }
+
+        [:file, 'file'].each do |type|
+          it "uses the Rails log path for the type #{type.inspect}" do
+            app.config.logstash.type = type
+            LogStashLogger.setup(app)
+            subject.error("from rails")
+
+            expect(JSON.parse(File.read(log_file.path))['message']).to eq("from rails")
+          end
+
+          it "uses the Rails log path for the type #{type.inspect} in an Array" do
+            app.config.logstash = [{ type: type }]
+            LogStashLogger.setup(app)
+            subject.error("from rails")
+
+            expect(JSON.parse(File.read(log_file.path))['message']).to eq("from rails")
+          end
+        end
+
+        it "keeps a path that is set" do
+          app.config.logstash.type = 'file'
+          app.config.logstash.path = file.path
+          LogStashLogger.setup(app)
+          subject.error("from rails")
+
+          expect(JSON.parse(File.read(file.path))['message']).to eq("from rails")
+        end
+      end
+
       context "when configured with a URI" do
         before(:each) do
           app.config.logstash.uri = tcp_uri
