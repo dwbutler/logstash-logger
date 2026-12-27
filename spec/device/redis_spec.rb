@@ -321,7 +321,7 @@ describe LogStashLogger::Device::Redis do
         end
       end
 
-      it "lets an explicit ssl option win" do
+      it "lets ssl: false win" do
         connect(host: HOST, ssl: false, ssl_enable: true)
         expect(Redis).to have_received(:new).with({ host: HOST, ssl: false })
       end
@@ -423,9 +423,14 @@ describe LogStashLogger::Device::Redis do
           .to raise_error(ArgumentError, "ssl_enable supports only the ruby driver of the Redis client, not other")
       end
 
-      it "does not choose a driver when ssl is set" do
+      it "gives the same options when ssl is true as well" do
         connect(host: HOST, ssl: true, ssl_enable: true)
-        expect(Redis).to have_received(:new).with({ host: HOST, ssl: true, ssl_params: tls_params[:ssl_params] })
+        expect(Redis).to have_received(:new).with({ host: HOST, **tls_params })
+      end
+
+      it "raises for the hiredis driver when ssl is true as well" do
+        expect { connect(host: HOST, ssl: true, ssl_enable: true, driver: :hiredis) }
+          .to raise_error(ArgumentError, "ssl_enable supports only the ruby driver of the Redis client, not hiredis")
       end
     end
 

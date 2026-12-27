@@ -120,27 +120,18 @@ module LogStashLogger
         end
       end
 
-      # The client's own option is ssl, which wins when both are set. A false
-      # ssl_enable is only removed, so that a rediss:// url still uses TLS.
+      # A false ssl turns TLS off, even with ssl_enable. A false ssl_enable is
+      # only removed, so that a rediss:// url still uses TLS.
       def translate_ssl_enable(opts)
         ssl_enable = parse_boolean(opts.delete(:ssl_enable))
-        # In a URI, ssl is a String. A true one means the same as ssl_enable, so
-        # it is cleared here and set again below. A false one turns TLS off.
-        if opts[:ssl].is_a?(String)
-          if parse_boolean(opts[:ssl])
-            ssl_enable = true
-            opts[:ssl] = nil # not deleted, so that a default of the Hash is not used
-          else
-            opts[:ssl] = false
-          end
-        end
+        # In a URI, ssl is a String, and a true one means the same as ssl_enable
+        ssl_enable = opts[:ssl] = parse_boolean(opts[:ssl]) if opts[:ssl].is_a?(String)
         return if !ssl_enable || opts[:ssl] == false
 
-        opts[:ssl_params] = { verify_mode: OpenSSL::SSL::VERIFY_PEER }.merge(opts[:ssl_params] || {})
-        return unless opts[:ssl].nil?
         opts[:ssl] = true
-        @ssl_enabled = true
+        opts[:ssl_params] = { verify_mode: OpenSSL::SSL::VERIFY_PEER }.merge(opts[:ssl_params] || {})
         opts[:driver] ||= :ruby if client_version >= 5
+        @ssl_enabled = true
       end
 
       # With client 5 and later, ssl_enable supports the client's ruby driver,

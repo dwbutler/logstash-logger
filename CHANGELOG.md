@@ -5,7 +5,7 @@
 
 ### Breaking Changes
 - With version 4.1.4 or older of the `redis` gem, the Redis output no longer connects to a server whose certificate is not trusted or is for another host name. The error is reported to `error_logger`, which is `$stderr` by default. For a self-signed certificate or a private CA, set `ssl_params: { ca_file: '/path/to/ca.pem' }` to a file with that certificate. See [TLS with Redis](docs/ssl.md#tls-with-redis). [GHSA-c2rr-phvq-qrx5](https://github.com/dwbutler/logstash-logger/security/advisories/GHSA-c2rr-phvq-qrx5)
-- `ssl=true` in a Redis URI now means the same as `ssl_enable=true`. With client 5 or later it uses the client's `ruby` driver, so it cannot be combined with `driver: :hiredis`. On JRuby with client 5 or later it requires jruby-openssl 0.19.0 or later, which is included in JRuby 10.1.
+- `ssl=true` in a Redis URI now means the same as `ssl_enable=true`. With client 5 or later it uses the client's `ruby` driver, so it cannot be combined with `driver: :hiredis`. On JRuby with client 5 or later it requires jruby-openssl 0.19.0 or later, which is included in JRuby 10.1. `ssl: true` together with `ssl_enable: true` now has the same requirements.
 
 ## 2.0.1
 

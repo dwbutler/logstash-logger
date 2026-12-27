@@ -132,7 +132,8 @@ LogStashLogger.new(
 )
 ```
 
-The client's `ssl` option wins over `ssl_enable` when both are set. A false
+`ssl: false`, the client's own option, turns TLS off even with `ssl_enable: true`.
+When both are true, `ssl_enable` applies. A false
 `ssl_enable` (`false`, `nil`, or `false` in a URI) leaves the choice to the client,
 so it does not turn TLS off for a `rediss://` `url` or for `ssl: true`. Any other
 value in a URI enables TLS. The same goes for `ssl` in a URI: `false` is false, and
