@@ -64,6 +64,9 @@ module LogStashLogger
 
       def write(message)
         return if message.nil?
+        # Clients such as Redis and Kafka accept only Strings, and a buffered
+        # record must not change after it was logged
+        message = message.to_s if message.is_a?(LogStash::Event)
         if @max_record_bytes
           size = message.to_s.bytesize
           if size > @max_record_bytes
