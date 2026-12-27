@@ -120,8 +120,8 @@ module LogStashLogger
         end
       end
 
-      # A false ssl turns TLS off, even with ssl_enable. A false ssl_enable is
-      # only removed, so that a rediss:// url still uses TLS.
+      # A false ssl wins over ssl_enable. A false ssl_enable is only removed, so
+      # that a rediss:// url still uses TLS.
       def translate_ssl_enable(opts)
         ssl_enable = parse_boolean(opts.delete(:ssl_enable))
         # In a URI, ssl is a String, and a true one means the same as ssl_enable

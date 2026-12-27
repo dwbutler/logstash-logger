@@ -132,12 +132,7 @@ LogStashLogger.new(
 )
 ```
 
-`ssl: false`, the client's own option, turns TLS off even with `ssl_enable: true`.
-When both are true, `ssl_enable` applies. A false
-`ssl_enable` (`false`, `nil`, or `false` in a URI) leaves the choice to the client,
-so it does not turn TLS off for a `rediss://` `url` or for `ssl: true`. Any other
-value in a URI enables TLS. The same goes for `ssl` in a URI: `false` is false, and
-any other value means the same as `ssl_enable=true`.
+`ssl_enable: true` does not turn TLS on when the client's own `ssl` option is `false`. When both are true, `ssl_enable` applies. A false `ssl_enable` (`false`, `nil`, or `false` in a URI) leaves the choice to the client, so it does not turn TLS off for a `rediss://` `url` or for `ssl: true`. Any other value in a URI enables TLS. The same goes for `ssl` in a URI: `false` is false, and any other value means the same as `ssl_enable=true`.
 
 With redis client 5 or later, `ssl_enable`, `rediss://` URIs and `ssl=true` in a URI use the client's `ruby` driver, which is
 the only driver they support. On JRuby they also require jruby-openssl 0.19.0 or later,
