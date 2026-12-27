@@ -506,6 +506,52 @@ describe LogStashLogger do
         end
       end
 
+      # ActiveSupport's logger leaves out more tags than ours does
+      describe "blank tags" do
+        let(:rails_logger) { ActiveSupport::TaggedLogging.new(::Logger.new(other_io)) }
+
+        # Adds and removes tags as Rails does for a request, without the flush at
+        # the end, which clears all tags of an ActiveSupport logger
+        def push_and_pop(group, *tags)
+          group.push_tags(*tags).size.tap do |count|
+            group.info("in")
+            group.pop_tags(count) if count > 0
+          end
+        end
+
+        {
+          "false" => false, "spaces" => " \t\n", "a no-break space" => "\u00a0", "nil" => nil, "an empty Array" => []
+        }.each do |name, blank|
+          %w[BroadcastLogger MultiLogger].each do |type|
+            it "leaves out #{name} in every logger of a #{type}, so that the outer tags are kept" do
+              logger = new_logger
+              loggers = [logger, rails_logger]
+              Rails.logger = type == "MultiLogger" ? LogStashLogger::MultiLogger.new(loggers) : ActiveSupport::BroadcastLogger.new(*loggers)
+
+              logger.tagged("outer") do
+                rails_logger.tagged("outer") do
+                  app.executor.wrap { expect(push_and_pop(Rails.logger, "request-id", blank)).to eq(1) }
+                  Rails.logger.info("after")
+                end
+              end
+
+              expect(logged_tags).to eq([["in", %w[outer request-id]], ["after", ["outer"]]])
+              expect(other_io.string).to eq("[outer] [request-id] in\n[outer] after\n")
+            end
+          end
+        end
+
+        it "adds a tag with invalid bytes, which ActiveSupport cannot check" do
+          app.config.log_tags << "\xff"
+          expect(request(new_logger, new_logger).status).to eq(200)
+
+          expect(logged_tags).to eq([["Started", [*tags, "\uFFFD"]], ["in", [*tags, "\uFFFD"]]].flat_map { |record| [record] * 2 })
+          expect(tags_left).to be_empty
+        ensure
+          app.config.log_tags.pop
+        end
+      end
+
       # The counting must not break a request that works without this gem
       describe "with unusual loggers" do
         # Has tags like Rails' loggers do, but only the methods that a

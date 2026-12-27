@@ -90,12 +90,25 @@ module LogStashLogger
       # used, because a logger from elsewhere can return anything.
       def push_tags(*tags)
         loggers = LoggerGroup.taggable_loggers(self)
-        loggers.each { |logger| logger.push_tags(*tags) }
-        loggers.empty? ? [] : TaggedLogging.non_empty(tags)
+        return [] if loggers.empty?
+
+        LoggerGroup.present(tags).tap do |present_tags|
+          loggers.each { |logger| logger.push_tags(*present_tags) }
+        end
       end
 
       def pop_tags(count = 1)
         LoggerGroup.taggable_loggers(self).each { |logger| logger.pop_tags(count) if logger.respond_to?(:pop_tags) }
+      end
+
+      # Without the tags that a logger of ActiveSupport leaves out, such as false
+      # and spaces, so that every list gets the same number of tags
+      def self.present(tags)
+        TaggedLogging.non_empty(tags).reject do |tag|
+          tag.respond_to?(:blank?) && tag.blank?
+        rescue ArgumentError
+          false # a String with invalid bytes, which is not blank
+        end
       end
 
       # One logger for each list of tags
