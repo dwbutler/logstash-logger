@@ -98,16 +98,19 @@ module LogStashLogger
       # After the optional final flush, stops the flush timer and closes the
       # connection. A closed device can be used again: the next write
       # reconnects and restarts the timer. Records the final flush could not
-      # send stay in the buffer for the next flush.
+      # send stay in the buffer for the next flush. A connection that a flush is
+      # still stuck on is closed at once, without finish_connection.
       def close(opts = {})
-        if opts.fetch(:flush, true)
-          begin
-            buffer_flush(final: true)
-          rescue => e
-            # A raising on_flush_error hook or buffer logger must not keep
-            # the timer running or the connection open
-            log_error(e)
+        begin
+          if opts.fetch(:flush, true)
+            buffer_flush(final: true) { finish_connection }
+          else
+            buffer_unless_flushing { finish_connection }
           end
+        rescue => e
+          # A raising on_flush_error hook or buffer logger must not keep
+          # the timer running or the connection open
+          log_error(e)
         end
         buffer_stop_timer
 
@@ -178,6 +181,12 @@ module LogStashLogger
       end
 
       private
+
+      # Called by #close and when the process exits, once everything is written.
+      # Outputs whose connection needs more than a plain close to deliver what
+      # was written implement it. Never called to recover from an error.
+      def finish_connection
+      end
 
       # Drops the connection but keeps the buffer running, so the next flush
       # reconnects. Used to recover from errors; #close also stops the timer.

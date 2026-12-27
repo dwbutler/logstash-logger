@@ -41,6 +41,8 @@ tries again. A record that was partly sent when the write timed out is sent
 again in full on the new connection, so the collector may see a cut-off copy
 of it on the old one.
 
+When the logger is closed or the process exits, a TCP output tells the collector that no more records will come, and waits for it to end the connection too. This keeps records that the collector has not read yet from being lost. A collector that keeps up answers at once. For one that is behind, the output waits at most one second, or `write_timeout` if that is shorter, in addition to the timeouts above and `final_flush_timeout`. Only if a TLS 1.3 collector has not sent its session tickets yet, which it normally does right after the handshake, can the wait last up to `write_timeout` (5 seconds if that is `nil`).
+
 ## HTTP
 
 Supports rudimentary writes (buffered, non-persistent connections) to the [Logstash HTTP Input](https://www.elastic.co/guide/en/logstash/current/plugins-inputs-http.html):

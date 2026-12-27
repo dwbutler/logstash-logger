@@ -68,12 +68,14 @@ module LogStashLogger
     # Buffers to flush when the process exits. Weak keys, so an unreachable
     # device can be garbage-collected. A closed device stays registered: it can
     # be used again, and may still hold records its final flush could not send.
+    # An output with a connection to end properly is registered even if it opted
+    # out of the flush.
     AT_EXIT_REGISTRY = ObjectSpace::WeakMap.new
 
     at_exit do
       AT_EXIT_REGISTRY.each do |buffer, _|
         begin
-          buffer.buffer_flush(final: true)
+          buffer.buffer_finish_at_exit
         rescue StandardError
         end
       end
@@ -240,6 +242,9 @@ module LogStashLogger
     # except that if another flush is already in progress, <code>buffer_flush(:final => true)</code>
     # will block/wait for the other flush to finish before proceeding.
     #
+    # A block given to a final flush runs after it, while no other flush can
+    # start. It does not run if the final flush gave up waiting for a running one.
+    #
     # @param [Hash] options Optional. May be <code>{:force => true}</code> or <code>{:final => true}</code>.
     # @return [Fixnum] The number of items successfully passed to +flush+.
     def buffer_flush(options={})
@@ -334,6 +339,7 @@ module LogStashLogger
         # one, so nothing dropped on purpose comes back.
         begin
           cancel_flush(state)
+          yield if block_given?
         ensure
           state[:flush_mutex].unlock
         end
@@ -343,6 +349,29 @@ module LogStashLogger
       # flush makes room, not only on the next log call
       report_dropped_records if items_flushed > 0 && !buffer_full?
       return items_flushed
+    end
+
+    # Runs the block while no flush can start, or not at all if one is running.
+    def buffer_unless_flushing
+      buffer_after_fork
+      lock = @buffer_state[:flush_mutex]
+      return unless lock.try_lock
+      begin
+        yield
+      ensure
+        lock.unlock
+      end
+    end
+
+    # Including class may implement +finish_connection+, which is called when
+    # the process exits, after the final flush.
+    def buffer_finish_at_exit
+      finish = -> { finish_connection if respond_to?(:finish_connection, true) }
+      if @buffer_config[:flush_at_exit]
+        buffer_flush(final: true, &finish)
+      else
+        buffer_unless_flushing(&finish)
+      end
     end
 
     # Stops the flush timer, so a closed device keeps no thread running and

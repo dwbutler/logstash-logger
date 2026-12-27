@@ -8,6 +8,11 @@ module LogStashLogger
 
       DEFAULT_CONNECT_TIMEOUT = 5
 
+      # The longest a close or an exit waits for the collector to end the
+      # connection too, in seconds. write_timeout applies if it is shorter, or if
+      # the collector has not finished the TLS 1.3 handshake on its side.
+      FINISH_TIMEOUT = 1
+
       attr_reader :ssl_certificate, :connect_timeout
 
       def initialize(opts)
@@ -21,6 +26,9 @@ module LogStashLogger
         @connect_timeout = parse_timeout(:connect_timeout, opts.fetch(:connect_timeout, DEFAULT_CONNECT_TIMEOUT))
         @write_timeout = parse_timeout(:write_timeout, opts.fetch(:write_timeout, DEFAULT_WRITE_TIMEOUT))
         validate_ssl_certificate! if use_ssl? && @ssl_certificate && !@ssl_context
+        # Records already written need finish_connection at exit even if
+        # buffer_flush_at_exit is off
+        AT_EXIT_REGISTRY[self] = true
       end
 
       # The TLS context used for the connection. Without an operator-supplied
@@ -54,6 +62,63 @@ module LogStashLogger
       end
 
       protected
+
+      # Ends the connection without losing what was written to it. If a socket
+      # is closed while it holds received data that nobody read, or if data
+      # arrives after that, the system resets the connection, and records the
+      # collector has not read yet are lost. A TLS 1.3 server normally sends
+      # something: its session tickets, at any time after the handshake.
+      #
+      # So this says that no more records will come, then reads and discards what
+      # the collector sends until it ends the connection as well. A collector
+      # that keeps up does so at once. One that is behind is given
+      # FINISH_TIMEOUT seconds; the system still delivers the records afterwards.
+      def finish_connection
+        forget_connection_after_fork
+        return unless @io
+        # Only for data written with write_timeout: nil, which Ruby may buffer
+        @io.flush
+        socket = @io.to_io
+        tickets_expected = use_ssl? && @io.ssl_version == 'TLSv1.3'
+        send_close_notify(socket) if use_ssl?
+        socket.shutdown(::Socket::SHUT_WR)
+        discard_received(socket, tickets_expected)
+      rescue IOError, SystemCallError, OpenSSL::SSL::SSLError
+        nil # The connection is already gone
+      ensure
+        # Not @io.close, which would use the TLS session again
+        @io, socket = nil, @io&.to_io
+        socket&.close
+      end
+
+      def finish_timeout
+        [FINISH_TIMEOUT, @write_timeout].compact.min
+      end
+
+      # Ends the TLS session but leaves the TCP connection open
+      def send_close_notify(socket)
+        return unless ::IO.select(nil, [socket], nil, finish_timeout)
+        @io.sync_close = false
+        @io.sysclose
+      end
+
+      # Reads from the TCP socket, also with TLS: the content does not matter,
+      # and non-blocking reads from a TLS socket behave differently on JRuby.
+      # Nothing has read from the socket since the handshake, so if it is empty,
+      # expected session tickets are still to come. The collector then gets as
+      # long as for a write, because closing before they arrive loses records.
+      def discard_received(socket, tickets_expected)
+        timeout = tickets_expected ? @write_timeout || DEFAULT_WRITE_TIMEOUT : finish_timeout
+        deadline = monotonic_now + timeout
+        while (remaining = deadline - monotonic_now) > 0
+          return unless ::IO.select([socket], nil, nil, remaining)
+          return if socket.read_nonblock(16_384, exception: false).nil?
+          if tickets_expected
+            tickets_expected = false
+            deadline = [deadline, monotonic_now + finish_timeout].min
+          end
+        end
+      end
 
       # The TLS handshake is bounded by connect_timeout, so a server that
       # accepts the TCP connection but never answers cannot hold the thread.
