@@ -114,10 +114,14 @@ module LogStashLogger
       end
 
       def normalize_path(opts)
-        path = opts.fetch(:path, nil)
-        if path
-          opts[:db] = path.delete("/").to_i unless path.empty?
-          opts.delete(:path)
+        path = opts.delete(:path)
+        return if path.nil? || path.empty?
+
+        database = path.delete("/")
+        if database.empty?
+          opts[:db] ||= 0
+        else
+          opts[:db] = database.to_i
         end
       end
 
