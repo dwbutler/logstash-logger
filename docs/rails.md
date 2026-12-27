@@ -102,7 +102,9 @@ config.logstash.path = '/tmp/sock'
 
 ### Syslog
 
-`Syslog::Logger` is built into the standard library for Ruby 3.2+.
+On Ruby 3.4 and later, add the syslog gem to your Gemfile. Ruby 3.3 includes it.
+
+    gem 'syslog'
 
 ```ruby
 # Required

@@ -23,6 +23,18 @@ stderr_logger = LogStashLogger.new(type: :stderr)
 io_logger = LogStashLogger.new(type: :io, io: io)
 ```
 
+## Outputs That Need Another Gem
+
+LogStashLogger does not install these gems for you. If you use one of these outputs, add its gems to your Gemfile:
+
+| Output | Gems |
+| --- | --- |
+| `:redis` | `redis` |
+| `:kafka` | `ruby-kafka`. On Ruby 3.4 and later also `bigdecimal` and `base64`, which `ruby-kafka` 1.5 uses but does not install. Rails already includes both. |
+| `:kinesis` | `aws-sdk-kinesis` |
+| `:firehose` | `aws-sdk-firehose` |
+| `:syslog` | `syslog` on Ruby 3.4 and later. Ruby 3.3 includes it. |
+
 ## Using Formatters
 
 ```ruby

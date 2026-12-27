@@ -57,6 +57,44 @@ jobs:
           files: ./coverage/coverage.xml
           fail_ci_if_error: false
 
+  # The gem in a bundle of its own. The other jobs have Rails and the development
+  # gems in the bundle, which hides a dependency missing from the gemspec.
+  bare-bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['3.3', '4.0', 'jruby-10']
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+
+      # --local, so that the bundle gets this build and not a published version
+      - name: Install the gem into an empty bundle
+        run: |
+          mkdir "$RUNNER_TEMP/app"
+          gem build logstash-logger.gemspec --output "$RUNNER_TEMP/logstash-logger.gem"
+          gem install "$RUNNER_TEMP/logstash-logger.gem"
+          cd "$RUNNER_TEMP/app"
+          printf "source 'https://rubygems.org'\ngem 'logstash-logger'\n" > Gemfile
+          bundle install --local
+          bundle list
+
+      - name: Load the gem and log a record
+        run: |
+          cd "$RUNNER_TEMP/app"
+          bundle exec ruby -e '
+            require "logstash-logger"
+            LogStashLogger.new(type: :file, path: "test.log").info("It works")
+            record = JSON.parse(File.read("test.log"))
+            abort "Unexpected record: #{record}" unless record["message"] == "It works"
+            puts record
+          '
+
   # The gem in a real Rails app with real forks, see e2e/README.md
   e2e:
     runs-on: ubuntu-latest
