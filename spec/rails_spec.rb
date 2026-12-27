@@ -8,6 +8,22 @@ require 'redis'
 require_relative 'support/http_collector'
 
 module Test
+  # Runs a block of the current example around the rest of the middleware
+  class Middleware
+    class << self
+      attr_accessor :around
+    end
+
+    def initialize(app, name)
+      @app = app
+      @name = name
+    end
+
+    def call(env)
+      self.class.around ? self.class.around.call(@name, -> { @app.call(env) }) : @app.call(env)
+    end
+  end
+
   class Application < ::Rails::Application
     config.eager_load = false
 
@@ -16,6 +32,8 @@ module Test
 
     # For the requests under "config.log_tags"
     config.log_tags = [:request_id, ->(_request) { "two" }, "three"]
+    config.middleware.insert_before(Rails::Rack::Logger, Middleware, "outer middleware")
+    config.middleware.use(Middleware, "inner middleware")
     config.secret_key_base = "x" * 64
     config.hosts.clear
     config.action_dispatch.show_exceptions = :none
@@ -398,6 +416,92 @@ describe LogStashLogger do
 
           expect(logged_tags).to eq(%w[request-1 request-2].flat_map { |id| [["Started", [id, "two", "three"]], ["in", [id, "two", "three"]]] })
           expect(other_io.string.lines.last).to include("request-2").and include("in the request")
+        end
+      end
+
+      # Rails takes the number of loggers in its BroadcastLogger for the number of
+      # tags to remove, so too many or too few would be removed.
+      describe "tags outside of the request" do
+        let(:probe) { LogStashLogger.new(type: :io, io: StringIO.new) }
+        let(:seen) { {} }
+
+        after { Test::Middleware.around = nil }
+
+        # Notes every tag on the thread: a record would not show one that is there twice
+        def note(name)
+          seen[name] = tags_left.dup
+        end
+
+        # Both middleware have a tagged block. The outer one also notes the tags
+        # when the body is closed: after Rails removed the request's tags, and
+        # before the executor completes the request.
+        def tag_in_middleware
+          Test::Middleware.around = lambda do |name, app|
+            response = probe.tagged(name) do
+              app.call.tap { note("#{name} after the app") }
+            rescue
+              note("#{name} rescue")
+              raise
+            end
+            next response unless name == "outer middleware"
+            [*response.first(2), Rack::BodyProxy.new(response.last) { note("body closed") }]
+          end
+        end
+
+        def with_request_tags(count)
+          stack = app.config.log_tags
+          previous = stack.dup
+          stack.replace(previous.first(count))
+          yield
+        ensure
+          stack.replace(previous)
+        end
+
+        def new_loggers(types)
+          types.map { |type| LogStashLogger.new(type: type, io: io, outputs: Array.new(2) { { type: :io, io: io } }) }
+        end
+
+        around_request = %w[outer around]
+        broadcasts = {
+          "one logger" => %i[io], "two loggers" => %i[io io], "three loggers" => %i[io io io],
+          "a multi_logger" => %i[multi_logger], "a multi_logger and a logger" => %i[multi_logger io]
+        }
+        broadcasts.each do |name, types|
+          [1, 2, 3].each do |count|
+            it "are kept with #{name} and #{count} request tag(s)" do
+              tag_in_middleware
+              with_request_tags(count) do
+                probe.tagged(*around_request) do
+                  request(*new_loggers(types)) { Rails.logger.info("in the request"); note("in the request") }
+                  note("after the request")
+                end
+              end
+              note("outside")
+
+              outer = [*around_request, "outer middleware"]
+              request_tags = [*outer, *tags.first(count)]
+              expect(seen).to eq(
+                "in the request" => [*request_tags, "inner middleware"], "inner middleware after the app" => [*request_tags, "inner middleware"],
+                "outer middleware after the app" => request_tags, "body closed" => around_request,
+                "after the request" => around_request, "outside" => []
+              )
+              expect(logged_tags.last).to eq(["in", [*request_tags, "inner middleware"]])
+            end
+
+            it "are kept with #{name} and #{count} request tag(s) when the request raises" do
+              tag_in_middleware
+              with_request_tags(count) do
+                probe.tagged(*around_request) do
+                  expect { request(*new_loggers(types)) { raise "failed" } }.to raise_error("failed")
+                  note("after the request")
+                end
+              end
+
+              outer = [*around_request, "outer middleware"]
+              expect(seen).to eq("inner middleware rescue" => [*outer, *tags.first(count), "inner middleware"],
+                                 "outer middleware rescue" => outer, "after the request" => around_request)
+            end
+          end
         end
       end
 

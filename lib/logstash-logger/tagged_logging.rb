@@ -79,6 +79,44 @@ module LogStashLogger
       end
     end
 
+    # Tag methods of a logger that passes its calls on to several others: a
+    # MultiLogger, and Rails' BroadcastLogger (see the Railtie). Loggers from this
+    # library share the tags of the thread, so only one of them gets a new tag.
+    module LoggerGroup
+      # Returns the added tags, not one result per logger: Rails removes as many
+      # tags after a request as this returned.
+      def push_tags(*tags)
+        LoggerGroup.taggable_loggers(self).map { |logger| logger.push_tags(*tags) }.max_by(&:size) || []
+      end
+
+      def pop_tags(count = 1)
+        LoggerGroup.taggable_loggers(self).each { |logger| logger.pop_tags(count) }
+      end
+
+      # One logger for each list of tags
+      def self.taggable_loggers(group)
+        taggable = members(group).select { |logger| logger.respond_to?(:push_tags) }
+        taggable.uniq do |logger|
+          formatter = logger.formatter
+          formatter.respond_to?(:current_tags) ? formatter.current_tags.object_id : logger.object_id
+        end
+      end
+
+      def self.members(logger)
+        case logger
+        when MultiLogger then logger.loggers.flat_map { |member| members(member) }
+        when broadcast_logger then logger.broadcasts.flat_map { |member| members(member) }
+        else [logger]
+        end
+      end
+
+      # Matches nothing without ActiveSupport
+      def self.broadcast_logger
+        defined?(::ActiveSupport::BroadcastLogger) ? ::ActiveSupport::BroadcastLogger : ->(_logger) { false }
+      end
+      private_class_method :members, :broadcast_logger
+    end
+
     # Extends a formatter to keep its tags in itself instead of in the thread
     module OwnTags
       attr_reader :current_tags
