@@ -106,7 +106,7 @@ replacement.
 
 * `severity`, `@timestamp` and `@version` in a logged JSON string or Hash no longer replace the logger's own values. They are moved under `message_fields`. If you use lograge, yarder or another formatter that sets them, see [Fields Set by the Log Call](customization.md#fields-set-by-the-log-call).
 * When the buffer is full, only the new record is dropped, and the records already in the buffer are kept. The log call that fills the buffer now flushes it, so that call can take longer. See [Full Buffer](buffering.md#full-buffer).
-* TCP outputs give up connecting after 5 seconds, and TCP and Unix socket outputs give up a write after 5 seconds. The records stay in the buffer and are retried. See [Timeouts](outputs.md#timeouts).
+* TCP outputs give up connecting after 5 seconds, and TCP and Unix socket outputs give up a write after 5 seconds. The records stay in the buffer and are retried. Exiting or closing the logger can take up to 1 second longer for each TCP output if the collector is behind, and in rare cases up to `write_timeout`. See [Timeouts](outputs.md#timeouts).
 * Records still in the buffer when a process forks are sent only by the parent. If you use `Process.daemon`, call `logger.close` just before it, or they are lost. See [Forking](buffering.md#forking).
 * The String `false` now turns an option such as `sync` off, for example `?sync=false` in a URI. It used to turn it on.
 * The user and password in a `redis://` URI are now sent to the server, so they must be correct.
