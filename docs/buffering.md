@@ -42,7 +42,8 @@ Please be aware of the following caveats to this behavior:
   messages, it's not possible to know which log messages to re-send.
 * When `sync` is turned off, Ruby may buffer data internally before writing to
   the IO device. This is why you may not see messages written immediately to a
-  UDP or TCP socket, even though LogStashLogger's buffer is periodically flushed.
+  TCP socket, even though LogStashLogger's buffer is periodically flushed. This does not
+  apply to the UDP output, see [Sync Mode](#sync-mode).
 
 ## Full Buffer
 
@@ -166,6 +167,8 @@ it improves performance and reduces the likelihood of errors affecting the progr
 `sync` defaults to `false`, and it is recommended to leave the default value.
 You may want to turn sync mode on for testing, for example if you want to see
 log messages immediately after they are written.
+
+For UDP outputs, `sync` only decides whether LogStashLogger buffers records. Ruby never buffers them as well: when a record leaves LogStashLogger's buffer, it is sent at once in its own datagram, whatever `sync` is.
 
 It is recommended to turn sync mode on for Unix socket outputs. This
 ensures that log messages from different threads or processes are written correctly on separate lines.

@@ -28,7 +28,8 @@ Add the following to your `config/environments/production.rb`:
 config.log_level = :debug
 
 # Optional, defaults to true in every environment. It sets the `sync` option, so
-# each record is sent as it is logged. With false, network outputs send in batches.
+# each record is sent as it is logged. With false, network outputs send in batches
+# (UDP still sends each record of a batch in its own datagram).
 # Either way a request can wait for a collector that does not answer, but at most one
 # per process and buffer_max_interval: see "Slow or unresponsive collectors" in buffering.md.
 config.autoflush_log = false

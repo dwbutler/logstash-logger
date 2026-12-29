@@ -19,9 +19,11 @@ module LogStashLogger
         super
       end
 
+      # The socket is always in sync mode, whatever the device's sync is. If Ruby
+      # buffered the writes, it would join several records into one datagram.
       def connect
         @io = connected_socket.tap do |socket|
-          socket.sync = sync unless sync.nil?
+          socket.sync = true
         end
       end
 

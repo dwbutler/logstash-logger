@@ -2,12 +2,14 @@
 
 ## Logstash never receives any logs
 
-If you are using a device backed by a Ruby IO object (such as a UDP socket, TCP socket, or a file with `sync: false`), please be aware that Ruby
+If you are using a device backed by a Ruby IO object (such as a TCP socket, or a file with `sync: false`), please be aware that Ruby
 keeps its own internal buffer. Despite the fact that LogStashLogger buffers
 messages and flushes them periodically, the data written to the IO object can
 be buffered by Ruby internally indefinitely, and may not even write until the
 program terminates. If this bothers you or you need to see log messages
 immediately, your only recourse is to set the `sync: true` option.
+
+The UDP output does not use this Ruby buffer: whatever `sync` is, a record that leaves LogStashLogger's own buffer is sent at once, in its own datagram.
 
 ## JSON::GeneratorError
 
