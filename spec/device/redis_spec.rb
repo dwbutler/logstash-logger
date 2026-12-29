@@ -260,10 +260,9 @@ describe LogStashLogger::Device::Redis do
       end
     end
 
-    # What ssl_enable adds to the client's options
+    # What ssl_enable adds to the options of client 5 or later
     let(:tls_params) do
-      { ssl: true, ssl_params: { verify_mode: OpenSSL::SSL::VERIFY_PEER } }
-        .merge(Redis::VERSION.to_i < 5 ? {} : { driver: :ruby })
+      { ssl: true, ssl_params: { verify_mode: OpenSSL::SSL::VERIFY_PEER }, driver: :ruby }
     end
 
     context "with ssl_enable" do
@@ -421,6 +420,12 @@ describe LogStashLogger::Device::Redis do
       it "raises for another driver" do
         expect { connect(host: HOST, ssl_enable: true, driver: :other) }
           .to raise_error(ArgumentError, "ssl_enable supports only the ruby driver of the Redis client, not other")
+      end
+
+      it "does not choose a driver with a client before 5" do
+        stub_const('Redis::VERSION', '4.8.1')
+        connect(host: HOST, ssl_enable: true)
+        expect(Redis).to have_received(:new).with({ host: HOST, **tls_params.except(:driver) })
       end
 
       it "gives the same options when ssl is true as well" do
