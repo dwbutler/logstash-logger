@@ -1,7 +1,21 @@
 require 'fileutils'
+require 'logger'
 module LogStashLogger
   module Device
     class File < Base
+      # LogDevice starts each new file with a comment, which a collector cannot
+      # parse as a record. The skip_header option of logger 1.7.0 leaves it out.
+      # Every release from 1.4.2 to 1.6.6 writes it with this private method.
+      class HeaderlessLogDevice < ::Logger::LogDevice
+        private
+
+        def add_log_header(_file)
+        end
+      end
+
+      SKIP_HEADER_OPTION = ::Logger::LogDevice.instance_method(:initialize).parameters.include?([:key, :skip_header])
+      private_constant :SKIP_HEADER_OPTION
+
       def initialize(opts)
         super
         # On by default, as in Ruby's own Logger. Otherwise Ruby holds records
@@ -21,12 +35,15 @@ module LogStashLogger
         end
 
         if @use_log_device
-          require 'logger'
           log_device_options = { binmode: true }
           log_device_options[:shift_age] = @shift_age unless @shift_age.nil?
           log_device_options[:shift_size] = @shift_size unless @shift_size.nil?
           log_device_options[:shift_period_suffix] = @shift_period_suffix unless @shift_period_suffix.nil?
-          @io = ::Logger::LogDevice.new(@path, **log_device_options)
+          @io = if SKIP_HEADER_OPTION
+            ::Logger::LogDevice.new(@path, skip_header: true, **log_device_options)
+          else
+            HeaderlessLogDevice.new(@path, **log_device_options)
+          end
           @io.dev.sync = sync
         else
           @io = ::File.open @path, ::File::WRONLY | ::File::APPEND | ::File::CREAT
