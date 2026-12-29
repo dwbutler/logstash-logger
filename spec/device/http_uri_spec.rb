@@ -25,6 +25,38 @@ describe LogStashLogger::Device::HTTP, 'configured by a URI' do
     expect(request.headers['host']).to eq("127.0.0.1:#{collector.port}")
   end
 
+  describe 'the request' do
+    def ipv6_server
+      TCPServer.new('::1', 0)
+    rescue SystemCallError, SocketError
+      skip 'no IPv6 on this machine'
+    end
+
+    it 'is sent to an IPv6 address' do
+      ipv6 = HTTPCollector.new(server: ipv6_server)
+      logger(uri: "http://[::1]:#{ipv6.port}/in?token=a").info('hello')
+
+      request = ipv6.request
+      expect(request&.messages).to eq(['hello'])
+      expect(request.target).to eq('/in?token=a')
+      expect(request.headers['host']).to eq("[::1]:#{ipv6.port}")
+    ensure
+      ipv6&.close
+    end
+
+    it 'has the host name in the Host header' do
+      logger(uri: "http://localhost:#{collector.port}/in").info('hello')
+      expect(collector.request.headers['host']).to eq("localhost:#{collector.port}")
+    end
+
+    { '' => '/', '?token=a' => '/?token=a', '/' => '/' }.each do |path, target|
+      it "goes to #{target} for a URL that ends with #{path.inspect} after the port" do
+        logger(uri: "#{base}#{path}").info('hello')
+        expect(collector.request.target).to eq(target)
+      end
+    end
+  end
+
   it 'uses the default ports' do
     urls = %w[http://logs.example.com/a https://logs.example.com/a].map do |uri|
       LogStashLogger::Device.new(uri: uri, buffer_flush_at_exit: false).instance_variable_get(:@url)

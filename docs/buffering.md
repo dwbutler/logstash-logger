@@ -31,8 +31,8 @@ You can turn buffering off by setting `sync = true`.
 
 Please be aware of the following caveats to this behavior:
 
-* It's possible for duplicate log messages to be sent when retrying. For outputs like Redis and
-  Kafka that write in batches, the whole batch could get re-sent. If this is a problem, you
+* It's possible for duplicate log messages to be sent when retrying. For outputs like Redis,
+  Kafka and HTTP that write in batches, the whole batch could get re-sent. If this is a problem, you
   can add a UUID field to each event to uniquely identify it. You can either do this
   in a `customize_event` block, or by using logstash's
   [UUID filter](https://www.elastic.co/guide/en/logstash/current/plugins-filters-uuid.html).
@@ -73,7 +73,7 @@ With `sync` on, every log call sends its record. With it off, a log call sends o
 
 If sending fails after 0.25 seconds or more, for example because a connect or a write timed out, log calls and plain `logger.flush` keep the records in the buffer and do not try again for `buffer_max_interval` seconds. So while the collector does not answer, at most one thread in each process waits per `buffer_max_interval`, for each output. A successful flush, or a failure that takes less than 0.25 seconds, ends this early. The background thread, `logger.flush(force: true)`, `logger.close` and the flush at exit always try at once.
 
-A failure that takes less than 0.25 seconds, such as a dropped or refused connection, is tried again by the next log call or flush that has something to send, unless the buffer is full (see [Full Buffer](#full-buffer)). A `connect_timeout` or `write_timeout` below 0.25 seconds therefore does not limit how often threads wait.
+A failure that takes less than 0.25 seconds, such as a dropped or refused connection, is tried again by the next log call or flush that has something to send, unless the buffer is full (see [Full Buffer](#full-buffer)). A `connect_timeout`, `write_timeout` or `read_timeout` below 0.25 seconds therefore does not limit how often threads wait.
 
 ## Records that can never be delivered
 

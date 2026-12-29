@@ -126,7 +126,7 @@ describe 'Failed flushes' do
               end
               allow(UDPSocket).to receive(:new, &fail_slowly)
               allow(UNIXSocket).to receive(:new, &fail_slowly)
-              allow(Net::HTTP).to receive(:post, &fail_slowly)
+              allow(Net::HTTP).to receive(:start, &fail_slowly)
               allow(Redis).to receive(:new, &fail_slowly)
               allow(Kafka).to receive(:new, &fail_slowly)
               if %i[kinesis firehose].include?(type) # which put the records back themselves
