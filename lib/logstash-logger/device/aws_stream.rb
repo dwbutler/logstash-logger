@@ -18,7 +18,7 @@ module LogStashLogger
       end
 
       attr_accessor :aws_region, :stream
-      attr_reader :max_record_bytes
+      attr_reader :aws_max_record_bytes
 
       def initialize(opts)
         super
@@ -27,8 +27,9 @@ module LogStashLogger
         @aws_region = opts[:aws_region]
         @stream = opts[:stream] || DEFAULT_STREAM
         # The largest record the stream accepts. Kinesis streams can be
-        # configured above the 1 MiB default, up to 10 MiB.
-        @max_record_bytes = Integer(opts[:aws_max_record_bytes] || self.class.max_record_bytes)
+        # configured above the 1 MiB default, up to 10 MiB. Connectable applies
+        # the max_record_bytes option on top of this.
+        @aws_max_record_bytes = Integer(opts[:aws_max_record_bytes] || self.class.max_record_bytes)
       end
 
       # Service limits, defined by each subclass
@@ -81,8 +82,8 @@ module LogStashLogger
         messages.each do |message|
           record = transform_message(message.to_s)
           size = record_size(record)
-          if size > max_record_bytes
-            log_warning("dropping a record of #{size} bytes: over the #{max_record_bytes}-byte limit of #{self.class.stream_class.name}")
+          if size > aws_max_record_bytes
+            log_warning("dropping a record of #{size} bytes: over the #{aws_max_record_bytes}-byte limit of #{self.class.stream_class.name}")
           else
             records << record
           end
