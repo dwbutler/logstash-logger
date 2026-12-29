@@ -1,6 +1,8 @@
 # Adapted from https://github.com/ffmike/multilogger
 module LogStashLogger
   class MultiLogger < ::Logger
+    include TaggedLogging::LoggerGroup
+
     # Array of Loggers to be logged to. These can be anything that acts reasonably like a Logger.
     attr_accessor :loggers
 
@@ -63,6 +65,8 @@ module LogStashLogger
     private :silence_loggers
 
     def tagged(*tags, &block)
+      return tagged_copy(tags) unless block
+
       taggable_loggers = @loggers.select do |logger|
         logger.respond_to?(:tagged)
       end
@@ -78,6 +82,13 @@ module LogStashLogger
       end
     end
     private :tag_loggers
+
+    def tagged_copy(tags)
+      clone.tap do |copy|
+        copy.loggers = @loggers.map { |logger| logger.respond_to?(:tagged) ? logger.tagged(*tags) : logger }
+      end
+    end
+    private :tagged_copy
 
     # Without force, passes flush on as method_missing would. With force: true,
     # an error from one logger is reported and does not stop the others, and a
