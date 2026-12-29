@@ -254,6 +254,44 @@ describe LogStashLogger::Device::Redis do
         expect(Redis).to have_received(:new).with({ host: 'localhost', port: nil, db: 10 })
       end
 
+      ["redis://localhost/2?db=many", "redis://localhost/2?db=", "redis://localhost/2?db=5"].each do |uri|
+        it "uses the database in the path of #{uri}" do
+          connect(uri: uri)
+          expect(Redis).to have_received(:new).with({ host: 'localhost', port: nil, db: 2 })
+        end
+      end
+
+      ["", "/", "//", "/abc"].each do |path|
+        it "uses the other db if the path is #{path.inspect}" do
+          expected = { host: 'localhost', port: nil, db: 5 }
+          connect(uri: "redis://localhost#{path}?db=5")
+          connect(uri: "redis://localhost#{path}", db: 5)
+          expect(Redis).to have_received(:new).with(expected).twice
+
+          stub_const('JOpenSSL::VERSION', '0.19.0')
+          connect(uri: "rediss://localhost#{path}?db=5")
+          expect(Redis).to have_received(:new).with(hash_including(expected.merge(ssl: true)))
+        end
+
+        it "rejects an invalid db if the path is #{path.inspect}" do
+          expect { connect(uri: "redis://localhost#{path}?db=many") }
+            .to raise_error(ArgumentError, 'db must be a whole number: "many"')
+        end
+      end
+
+      ["/", "//", "/abc"].each do |path|
+        it "uses database 0 if the path is #{path.inspect} and there is no other db" do
+          connect(uri: "redis://localhost#{path}")
+          connect(uri: "redis://localhost#{path}", db: nil)
+          expect(Redis).to have_received(:new).with({ host: 'localhost', port: nil, db: 0 }).twice
+        end
+      end
+
+      it "uses the number that the path starts with" do
+        connect(uri: "redis://localhost/2abc?db=5")
+        expect(Redis).to have_received(:new).with({ host: 'localhost', port: nil, db: 2 })
+      end
+
       it "leaves nil and a list of delays as they are" do
         connect(host: HOST, timeout: nil, reconnect_attempts: [0, 0.5])
         expect(Redis).to have_received(:new).with({ host: HOST, timeout: nil, reconnect_attempts: [0, 0.5] })
