@@ -500,14 +500,16 @@ describe LogStashLogger::Buffer, 'exit-time flush' do
       expect(device.error_log.string).to include('final flush gave up after 0.2 seconds', '2 records were not sent')
     end
 
-    it 'waits for the stuck flush when final_flush_timeout is nil' do
-      device = stuck_device(final_flush_timeout: nil)
-      final = Thread.new { device.buffer_flush(final: true) }
-      expect(final.join(0.5)).to be_nil
-      device.gate = nil
-      @release << true
-      expect(final.join(5)).to be_truthy
-      expect(device.lines).to eq(%w[stuck queued])
+    [nil, Float::INFINITY].each do |timeout|
+      it "waits for the stuck flush when final_flush_timeout is #{timeout.inspect}" do
+        device = stuck_device(final_flush_timeout: timeout)
+        final = Thread.new { device.buffer_flush(final: true) }
+        expect(final.join(0.5)).to be_nil
+        device.gate = nil
+        @release << true
+        expect(final.join(5)).to be_truthy
+        expect(device.lines).to eq(%w[stuck queued])
+      end
     end
   end
 end

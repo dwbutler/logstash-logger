@@ -29,7 +29,7 @@ A TCP output gives up connecting, including the TLS handshake, after
 stops reading, cannot hold up the thread that is logging. `write_timeout` applies with and without TLS, and a Unix
 socket output has the same `write_timeout`. On MRI, `connect_timeout` also
 applies to looking up the host name; JRuby has no timeout for that step. Set
-either to `nil` to wait as long as the operating system does.
+either to `nil` to wait as long as the operating system does. Any other value must be a finite number greater than 0.
 
 ```ruby
 LogStashLogger.new(type: :tcp, host: 'logstash.example.com', port: 5228, connect_timeout: 2, write_timeout: 2)

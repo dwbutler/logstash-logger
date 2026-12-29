@@ -159,7 +159,6 @@ module LogStashLogger
         # data for timed flushes
         :last_flush =>     Time.now,
         :last_flush_error => nil,
-        :timer =>          flush_timer_thread,
 
         # records dropped because the buffer was full, reported once per episode
         :dropped_count =>  0,
@@ -168,8 +167,12 @@ module LogStashLogger
 
       # events we've accumulated
       buffer_clear_pending
-      # Set last, so another thread never sees the new pid with the old state
+      # Set after the state, so another thread never sees the new pid with the
+      # old state
       @buffer_pid = Process.pid
+      # Started last: without the pid, a timer that runs at once would take this
+      # for a forked process and replace the buffer
+      flush_timer_thread
     end
 
     # Determine if +:max_items+ has been reached.

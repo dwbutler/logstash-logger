@@ -111,7 +111,7 @@ describe LogStashLogger::Device do
 
       it "rejects invalid values" do
         expect { buffer_config("buffer_max_items=many") }.to raise_error(ArgumentError, 'buffer_max_items must be a whole number: "many"')
-        expect { buffer_config("buffer_max_interval=soon") }.to raise_error(ArgumentError, 'buffer_max_interval must be a number of seconds: "soon"')
+        expect { buffer_config("buffer_max_interval=soon") }.to raise_error(ArgumentError, 'buffer_max_interval must be a finite number of seconds, 0 or more: "soon"')
       end
     end
 
