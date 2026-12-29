@@ -260,12 +260,17 @@ describe LogStashLogger::Device::Redis do
       end
     end
 
+    # What ssl_enable adds to the options of client 5 or later
+    let(:tls_params) do
+      { ssl: true, ssl_params: { verify_mode: OpenSSL::SSL::VERIFY_PEER }, driver: :ruby }
+    end
+
     context "with ssl_enable" do
       before { stub_const('JOpenSSL::VERSION', '0.19.0') }
 
       it "translates true to the client's ssl option" do
         connect(host: HOST, ssl_enable: true)
-        expect(Redis).to have_received(:new).with({ host: HOST, ssl: true, driver: :ruby })
+        expect(Redis).to have_received(:new).with({ host: HOST, **tls_params })
       end
 
       it "enables TLS for a redis:// url" do
@@ -273,14 +278,26 @@ describe LogStashLogger::Device::Redis do
         expect(device.connect.connection[:id]).to start_with('rediss://')
       end
 
+      it "adds to ssl_params without changing the Hash it was given" do
+        ssl_params = { ca_file: '/path/to/ca.pem' }.freeze
+        connect(host: HOST, ssl_enable: true, ssl_params: ssl_params)
+        expect(Redis).to have_received(:new).with({ host: HOST, **tls_params, ssl_params: tls_params[:ssl_params].merge(ssl_params) })
+      end
+
+      it "keeps a verify_mode set by the user" do
+        ssl_params = { verify_mode: OpenSSL::SSL::VERIFY_NONE }
+        connect(host: HOST, ssl_enable: true, ssl_params: ssl_params)
+        expect(Redis).to have_received(:new).with({ host: HOST, **tls_params, ssl_params: ssl_params })
+      end
+
       it "translates it in a URI" do
         connect(uri: "redis://localhost:6379?ssl_enable=true")
-        expect(Redis).to have_received(:new).with({ host: 'localhost', port: 6379, ssl: true, driver: :ruby })
+        expect(Redis).to have_received(:new).with({ host: 'localhost', port: 6379, **tls_params })
       end
 
       it "treats a URI value other than false as true" do
         connect(uri: "redis://localhost:6379?ssl_enable")
-        expect(Redis).to have_received(:new).with({ host: 'localhost', port: 6379, ssl: true, driver: :ruby })
+        expect(Redis).to have_received(:new).with({ host: 'localhost', port: 6379, **tls_params })
       end
 
       %w[false FALSE].each do |value|
@@ -303,21 +320,21 @@ describe LogStashLogger::Device::Redis do
         end
       end
 
-      it "lets an explicit ssl option win" do
+      it "lets ssl: false win" do
         connect(host: HOST, ssl: false, ssl_enable: true)
         expect(Redis).to have_received(:new).with({ host: HOST, ssl: false })
       end
 
       it "treats ssl: nil as not set" do
         connect(host: HOST, ssl: nil, ssl_enable: true)
-        expect(Redis).to have_received(:new).with({ host: HOST, ssl: true, driver: :ruby })
+        expect(Redis).to have_received(:new).with({ host: HOST, **tls_params })
       end
 
       %i[multi_delegator balancer].each do |type|
         it "translates it at the top level of a #{type}" do
           device = LogStashLogger::Device.new(type: type, ssl_enable: true, outputs: [{ type: :redis, host: HOST }])
           device.devices.first.connect
-          expect(Redis).to have_received(:new).with({ host: HOST, ssl: true, driver: :ruby })
+          expect(Redis).to have_received(:new).with({ host: HOST, **tls_params })
         end
       end
 
@@ -326,14 +343,14 @@ describe LogStashLogger::Device::Redis do
           type: :multi_logger, ssl_enable: true, outputs: [{ type: :redis, host: HOST }]
         )
         multi_logger.loggers.first.device.connect
-        expect(Redis).to have_received(:new).with({ host: HOST, ssl: true, driver: :ruby })
+        expect(Redis).to have_received(:new).with({ host: HOST, **tls_params })
       end
     end
 
     context "with a rediss:// URI" do
       before { stub_const('JOpenSSL::VERSION', '0.19.0') }
 
-      let(:tls_options) { { host: 'localhost', port: 6380, url: nil, ssl: true, driver: :ruby } }
+      let(:tls_options) { { host: 'localhost', port: 6380, url: nil, **tls_params } }
 
       it "enables TLS the way ssl_enable does" do
         connect(uri: "rediss://user:made-up@localhost:6380/2?timeout=5")
@@ -369,11 +386,26 @@ describe LogStashLogger::Device::Redis do
     end
 
     context "with ssl given as a String" do
-      { 'false' => false, 'FALSE' => false, 'true' => true, '' => true }.each do |value, ssl|
-        it "treats #{value.inspect} as #{ssl}, like ssl_enable" do
-          connect(uri: "redis://localhost:6379?ssl=#{value}")
-          expect(Redis).to have_received(:new).with({ host: 'localhost', port: 6379, ssl: ssl })
+      before { stub_const('JOpenSSL::VERSION', '0.19.0') }
+
+      %w[false FALSE].each do |value|
+        it "treats #{value.inspect} as false" do
+          connect(uri: "redis://localhost:6379?ssl=#{value}&ssl_enable=true")
+          expect(Redis).to have_received(:new).with({ host: 'localhost', port: 6379, ssl: false })
         end
+      end
+
+      ['true', ''].each do |value|
+        it "treats #{value.inspect} like ssl_enable" do
+          connect(uri: "redis://localhost:6379?ssl=#{value}&ssl_enable=false")
+          expect(Redis).to have_received(:new).with({ host: 'localhost', port: 6379, **tls_params })
+        end
+      end
+
+      it "uses the URI's value and not a default of the options Hash" do
+        opts = Hash.new { |_, key| false if key == :ssl }
+        LogStashLogger::Device.new(opts.merge!(uri: "redis://localhost:6379?ssl=true")).connect
+        expect(Redis).to have_received(:new).with({ host: 'localhost', port: 6379, **tls_params })
       end
     end
 
@@ -382,7 +414,7 @@ describe LogStashLogger::Device::Redis do
 
       it "accepts the ruby driver" do
         connect(host: HOST, ssl_enable: true, driver: 'ruby')
-        expect(Redis).to have_received(:new).with({ host: HOST, ssl: true, driver: 'ruby' })
+        expect(Redis).to have_received(:new).with({ host: HOST, **tls_params, driver: 'ruby' })
       end
 
       it "raises for another driver" do
@@ -390,9 +422,20 @@ describe LogStashLogger::Device::Redis do
           .to raise_error(ArgumentError, "ssl_enable supports only the ruby driver of the Redis client, not other")
       end
 
-      it "does not choose a driver when ssl is set" do
+      it "does not choose a driver with a client before 5" do
+        stub_const('Redis::VERSION', '4.8.1')
+        connect(host: HOST, ssl_enable: true)
+        expect(Redis).to have_received(:new).with({ host: HOST, **tls_params.except(:driver) })
+      end
+
+      it "gives the same options when ssl is true as well" do
         connect(host: HOST, ssl: true, ssl_enable: true)
-        expect(Redis).to have_received(:new).with({ host: HOST, ssl: true })
+        expect(Redis).to have_received(:new).with({ host: HOST, **tls_params })
+      end
+
+      it "raises for the hiredis driver when ssl is true as well" do
+        expect { connect(host: HOST, ssl: true, ssl_enable: true, driver: :hiredis) }
+          .to raise_error(ArgumentError, "ssl_enable supports only the ruby driver of the Redis client, not hiredis")
       end
     end
 
@@ -402,7 +445,7 @@ describe LogStashLogger::Device::Redis do
       it "accepts jruby-openssl 0.19.0" do
         stub_const('JOpenSSL::VERSION', '0.19.0')
         connect(host: HOST, ssl_enable: true)
-        expect(Redis).to have_received(:new).with({ host: HOST, ssl: true, driver: :ruby })
+        expect(Redis).to have_received(:new).with({ host: HOST, **tls_params })
       end
 
       it "raises for an older jruby-openssl" do
